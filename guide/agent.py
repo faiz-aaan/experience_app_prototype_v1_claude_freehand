@@ -43,6 +43,9 @@ TOOLS = [
               "query": {**_text, "description": "Only food words: a dish, cuisine or type of place, such as 'biryani', "
                         "'spicy' or 'korean'. Leave moods and occasions out. Several words find places that fit any of "
                         "them. Empty means anything."},
+              "google_search": {**_text, "description": "The same wish as you would type it into Google Maps, such as "
+                                "'authentic non-veg Punjabi restaurants' or 'quiet cafes good for working'. Moods and "
+                                "occasions belong here. Leave out the area, the city and anything private about them."},
               "title": {**_text, "description": "A heading for the list, two to four words, such as 'Burgers in Chennai'."},
               "near": {**_text, "description": "An area or a place name, or 'me' for where they are now. Leave out if unknown, or if they say distance doesn't matter."},
               "max_km": {"type": "number", "description": "How far they'd go from there. Defaults to 6."},

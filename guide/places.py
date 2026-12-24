@@ -218,12 +218,14 @@ class Places:
         return None, None
 
     # Google
-    def google(self, query: str, at, max_km: float, veg: bool) -> list[dict]:
+    def google(self, search: str, at, max_km: float, veg: bool, area: str = "") -> list[dict]:
         fields = ("id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,"
                   "servesVegetarianFood,currentOpeningHours.openNow,currentOpeningHours.weekdayDescriptions,"
                   "editorialSummary,googleMapsUri,businessStatus,photos.name,photos.authorAttributions")
+        if veg and "veg" not in norm(search):
+            search = f"vegetarian {search}"
         body = {
-            "textQuery": f"{'vegetarian ' if veg else ''}{query or 'restaurant'} in {self.city['city']}",
+            "textQuery": f"{search} in {area + ', ' if area else ''}{self.city['city']}",
             "pageSize": 20,
             "locationBias": {"circle": {"center": {"latitude": at[0], "longitude": at[1]},
                                         "radius": min(max_km, 50) * 1000.0}},
@@ -316,7 +318,7 @@ class Places:
             return False
         return p["key"] not in taste["no"] and not any(norm(c) in taste["dislikes"] for c in p["cuisines"])
 
-    def find(self, person: str, query: str = "", near: str | None = None, here=None, max_km: float | None = None,
+    def find(self, person: str, query: str = "", google_search: str = "", near: str | None = None, here=None, max_km: float | None = None,
              vegetarian: bool = False, non_vegetarian: bool = False, max_price_each: float | None = None,
              include_visited: bool = False, limit: int = 8) -> dict:
         if any(w in ("veg", "vegetarian") for w in norm(query).split()):
@@ -333,7 +335,9 @@ class Places:
         pool, ids = list(self.all), set()
         if self.google_key and self.memory.count_use("google search", GOOGLE_MONTHLY):
             try:
-                found = self.google(query, origin, reach, veg)
+                search = google_search.strip() or f"{query} restaurants".strip()
+                area = label if label in self.areas else ""
+                found = self.google(search, origin, reach, veg, area)
                 ids = {id(p) for p in found}
                 pool = found + [p for p in pool if id(p) not in ids]
             except requests.RequestException as e:

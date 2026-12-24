@@ -246,3 +246,23 @@ def test_a_google_result_counts_even_if_its_name_does_not_say_so(places, monkeyp
     monkeypatch.setattr(places, "google", lambda *a: [found])
     places.google_key = "k"
     assert "Sharma's Kitchen" in names(places.find("asha", "punjabi", near="T Nagar"))
+
+
+@pytest.mark.parametrize("search, expected", [
+    ({"query": "punjabi", "google_search": "authentic non-veg Punjabi restaurants", "near": "Adyar"},
+     "authentic non-veg Punjabi restaurants in Adyar, Chennai"),
+    ({"query": "burgers"}, "burgers restaurants in Chennai"),
+    ({"near": "me", "here": [13.0, 80.25]}, "restaurants in Chennai"),
+    ({"query": "biryani", "near": "Adyar", "vegetarian": True}, "vegetarian biryani restaurants in Adyar, Chennai"),
+])
+def test_google_gets_a_full_search_phrase(places, monkeypatch, search, expected):
+    sent = []
+
+    def post(*a, json, **k):
+        sent.append(json["textQuery"])
+        raise requests.ConnectionError("stop here")
+
+    monkeypatch.setattr(requests, "post", post)
+    places.google_key = "k"
+    places.find("asha", **search)
+    assert sent[0] == expected
