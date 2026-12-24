@@ -201,3 +201,8 @@ def test_google_photos_are_fetched_without_exposing_the_key(places, monkeypatch)
     p = {"photo": {"name": "places/1/photos/2", "authorAttributions": [{"displayName": "Ravi"}]}}
     places.add_photos([p])
     assert p["image"].startswith("https://lh3") and p["photo_by"] == "Ravi" and "secret" not in sent[0][0]
+
+
+def test_google_stops_before_the_free_allowance_ends(memory):
+    assert [memory.count_use("photo", 2) for _ in range(4)] == [True, True, False, False]
+    assert memory.count_use("search", 2)

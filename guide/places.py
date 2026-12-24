@@ -48,6 +48,7 @@ RELATED = {
     "momo": ("tibetan",), "steak": ("continental", "barbecue"), "hyderabadi": ("andhra",), "vietnamese": ("thai", "asian"),
 }
 FEW = 3
+GOOGLE_MONTHLY = 6500  # searches, and photos, a month. Google gives 7,000 of each free in India.
 
 
 def km(a, b) -> float:
@@ -261,6 +262,8 @@ class Places:
     def add_photos(self, places: list[dict]) -> None:
         """Turn Google's photo names into addresses the page can load. The key stays on this side."""
         def load(p):
+            if not self.memory.count_use("google photo", GOOGLE_MONTHLY):
+                return
             try:
                 r = requests.get(f"https://places.googleapis.com/v1/{p['photo']['name']}/media", timeout=5,
                                  headers={"X-Goog-Api-Key": self.google_key},
@@ -318,7 +321,7 @@ class Places:
         reach = max_km or (6 if at else 40)
 
         pool = list(self.all)
-        if self.google_key:
+        if self.google_key and self.memory.count_use("google search", GOOGLE_MONTHLY):
             try:
                 found = self.google(query, origin, reach, veg)
                 ids = {id(p) for p in found}

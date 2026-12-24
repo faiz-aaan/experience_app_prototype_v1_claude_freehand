@@ -145,6 +145,14 @@ class Memory:
     def spent(self) -> float:
         return self._all("SELECT coalesce(sum(usd),0) s FROM spend")[0]["s"]
 
+    def count_use(self, name: str, limit: int) -> bool:
+        """Count one use this month. False means the limit is reached, and nothing was counted."""
+        key = f"uses:{name}:{now():%Y-%m}"
+        with closing(self._open()) as db, db:
+            db.execute("INSERT OR IGNORE INTO cache VALUES(?,'0',?)", (key, now().isoformat()))
+            return db.execute("UPDATE cache SET body=CAST(body AS INTEGER)+1 WHERE key=? AND CAST(body AS INTEGER)<?",
+                              (key, limit)).rowcount > 0
+
     # Cache for place data
     def cache_get(self, key: str, max_days: float) -> str | None:
         rows = self._all("SELECT body FROM cache WHERE key=? AND at>?", key,
