@@ -1,0 +1,348 @@
+"""The guide's brain: one conversation with Claude, and the tools it can use."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import threading
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import anthropic
+
+from . import prompt
+from .config import Settings
+from .memory import KINDS, Memory, norm
+from .places import Places
+
+log = logging.getLogger(__name__)
+
+MAX_STEPS = 6
+MAX_HISTORY_CHARS = 120_000  # past this, start afresh from memory to keep requests cheap
+
+_text = {"type": "string"}
+
+
+def _tool(name, description, properties, required):
+    return {"name": name, "description": description,
+            "input_schema": {"type": "object", "properties": properties, "required": required,
+                             "additionalProperties": False}}
+
+
+TOOLS = [
+    _tool("find_places",
+          "Search real food places in the city. It already leaves out places this person has been to, breaks their "
+          "diet rule, or offers a cuisine they dislike, and it mixes places near their taste with new ones.",
+          {
+              "say_first": {**_text, "description": "A few natural words to say aloud while you look, such as "
+                            "'Hmm, let me think of somewhere near Adyar.' Vary it."},
+              "query": {**_text, "description": "Only food words: a dish, cuisine or type of place, such as 'biryani' "
+                        "or 'korean'. Leave moods and occasions out. Empty means anything."},
+              "near": {**_text, "description": "An area or a place name, or 'me' for where they are now. Leave out if unknown."},
+              "max_km": {"type": "number", "description": "How far they'd go from there. Defaults to 6."},
+              "vegetarian": {"type": "boolean", "description": "True if anyone eating needs vegetarian food."},
+              "max_price_each": {"type": "number", "description": "The most each person wants to pay, in rupees."},
+              "include_visited": {"type": "boolean", "description": "True only if they want to go back somewhere."},
+          }, ["say_first", "query"]),
+    _tool("show",
+          "Put something on the screen, replacing what is there. Use it sparingly.",
+          {
+              "kind": {"type": "string", "enum": ["places", "route", "map", "note", "clear"],
+                       "description": "places: cards to choose from. route: stops in order. map: where places are. "
+                                      "note: a few short lines worth reading, such as what to order. clear: empty the screen."},
+              "title": {**_text, "description": "A short title."},
+              "items": {"type": "array", "description": "For places, route and map.", "items": {
+                  "type": "object", "additionalProperties": False, "required": ["place_id", "why"],
+                  "properties": {"place_id": _text, "why": {**_text, "description": "Under 12 words: why, or what to have there."}}}},
+              "lines": {"type": "array", "items": _text, "description": "For note."},
+          }, ["kind"]),
+    _tool("remember", "Save one lasting fact about this person.",
+          {"kind": {"type": "string", "enum": KINDS}, "value": {**_text, "description": "Short, such as 'vegetarian' or 'filter coffee'."}},
+          ["kind", "value"]),
+    _tool("forget", "Delete a saved fact that is wrong or that they want removed.",
+          {"fact_id": {"type": "integer", "description": "The number in brackets beside the fact."}}, ["fact_id"]),
+    _tool("log_visit", "Record that they plan to go to a place, went, or didn't go in the end.",
+          {
+              "place": {**_text, "description": "The place id, or its name if it didn't come from a search."},
+              "status": {"type": "string", "enum": ["planned", "visited", "skipped"]},
+              "rating": {"type": "integer", "description": "1 to 5, only if their words make it clear."},
+              "note": {**_text, "description": "What they said about it, in a few words."},
+          }, ["place", "status"]),
+]
+_SCHEMAS = {t["name"]: t["input_schema"] for t in TOOLS}
+_TYPES = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
+
+
+def check(value, schema, where="input") -> str | None:
+    """Return what is wrong with a tool input, or None."""
+    kind = schema.get("type")
+    if not isinstance(value, _TYPES[kind]) or (kind in ("integer", "number") and isinstance(value, bool)):
+        return f"{where} must be a {kind}"
+    if "enum" in schema and value not in schema["enum"]:
+        return f"{where} must be one of {schema['enum']}"
+    if kind == "object":
+        missing = [k for k in schema.get("required", []) if k not in value]
+        if missing:
+            return f"{where} is missing {missing}"
+        for k, v in value.items():
+            if k not in schema["properties"]:
+                return f"{where} has an unknown field {k}"
+            if problem := check(v, schema["properties"][k], k):
+                return problem
+    if kind == "array":
+        for v in value:
+            if problem := check(v, schema["items"], where):
+                return problem
+    return None
+
+
+def speakable(text: str) -> str:
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"[*_`#>|]+", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class Turn:
+    """One reply in progress. The page reads it while the agent thread writes it."""
+
+    def __init__(self, number: int):
+        self.number = number
+        self.sentences: list[str] = []
+        self.done = False
+        self.cancelled = False
+        self._buffer = ""
+
+    def feed(self, text: str) -> None:
+        """Take streamed text and release whole sentences, so speech can start early."""
+        self._buffer += text
+        while m := re.search(r"[.!?…।](?=[\s\"”’])[\"”’]?\s*|\n+", self._buffer):
+            self._release(self._buffer[: m.end()])
+            self._buffer = self._buffer[m.end():]
+
+    def flush(self) -> None:
+        self._release(self._buffer)
+        self._buffer = ""
+
+    def say(self, text: str) -> None:
+        self.flush()
+        self._release(text)
+
+    def _release(self, text: str) -> None:
+        if text := speakable(text):
+            self.sentences.append(text)
+
+
+class Guide:
+    def __init__(self, settings: Settings, memory: Memory, places: Places, person: str):
+        self.settings, self.memory, self.places, self.person = settings, memory, places, person
+        self.here: tuple[float, float] | None = None
+        self.language = "English"
+        self.screen: dict | None = None
+        self.turn: Turn | None = None
+        self.messages: list[dict] = []
+        self.system = ""
+        self._found: set[str] = set()  # ids that searches returned in this conversation
+        self._thread: threading.Thread | None = None
+        self._count = 0
+        if settings.provider == "openrouter":
+            # OpenRouter speaks the Anthropic Messages API and takes its key as a bearer token.
+            self.client = anthropic.Anthropic(
+                base_url=settings.base_url, auth_token=settings.api_key, timeout=45)
+        else:
+            self.client = anthropic.Anthropic(base_url=settings.base_url, api_key=settings.api_key, timeout=45)
+
+    # Called by the page
+    def hear(self, text: str | None) -> Turn:
+        """Start answering. None means they just opened the app."""
+        self.stop()
+        self._count += 1
+        self.turn = turn = Turn(self._count)
+        self._thread = threading.Thread(target=self._answer, args=(turn, text), daemon=True)
+        self._thread.start()
+        return turn
+
+    def stop(self) -> None:
+        if self.turn and not self.turn.done:
+            self.turn.cancelled = True
+            if self._thread:
+                self._thread.join(timeout=2)
+
+    # The agent thread
+    def _answer(self, turn: Turn, text: str | None) -> None:
+        added: list[dict] = []
+        try:
+            if self.memory.spent() >= self.settings.spend_limit:
+                turn.say("I've reached the spending limit you set for me, so I have to stop here. "
+                         "You can raise it in the settings file.")
+                return
+            if not self.messages or len(json.dumps(self.messages, default=str)) > MAX_HISTORY_CHARS:
+                self.messages, self._found = [], set()
+                self.system = prompt.SYSTEM.format(
+                    city=self.places.city["city"], memory=self.memory.summary(self.person))
+            added.append({"role": "user", "content": self._situation() + (text or self._opening())})
+            self._loop(turn, added)
+        except anthropic.AuthenticationError:
+            turn.say("My key isn't being accepted. Could you check the one in the settings file?")
+        except anthropic.PermissionDeniedError:
+            turn.say("Your key isn't allowed to use this model. Check the account's settings.")
+        except anthropic.RateLimitError:
+            turn.say("I'm getting too many requests right now. Give me a minute and ask again.")
+        except anthropic.APIStatusError as e:
+            log.error("API error %s: %s", e.status_code, e.message)
+            turn.say("Your AI account is out of credits." if e.status_code == 402
+                     else "Something went wrong on my side. Could you say that again?")
+        except anthropic.APIConnectionError:
+            turn.say("I can't reach the internet right now. Check your connection and try again.")
+        except Exception:
+            log.exception("The guide failed to answer")
+            turn.say("Sorry, I lost my train of thought. Could you say that again?")
+        else:
+            self._commit(turn, added, text)
+        finally:
+            turn.flush()
+            turn.done = True
+
+    def _commit(self, turn: Turn, added: list[dict], text: str | None) -> None:
+        if turn is not self.turn:  # a newer turn has already taken over
+            return
+        turn.flush()
+        said = " ".join(turn.sentences)
+        if turn.cancelled:
+            # The reply was cut off, so keep only a plain record of it.
+            added = [added[0], {"role": "assistant", "content": f"{said} (They interrupted you here.)"}]
+        # Thinking is only needed inside a turn. Without it, the history stays valid
+        # whichever provider answers next.
+        for m in added:
+            if m["role"] == "assistant" and isinstance(m["content"], list):
+                m["content"] = [b for b in m["content"] if b["type"] not in ("thinking", "redacted_thinking")]
+        self.messages += [m for m in added if m["content"]]
+        if text:
+            self.memory.add_talk(self.person, "them", text)
+        if said:
+            self.memory.add_talk(self.person, "you", said)
+            spoken = f" {norm(said)} "
+            self.memory.note_suggested(self.person, [
+                p for p in (self.places.by_id[i] for i in self._found) if f" {norm(p['name'])} " in spoken])
+
+    def _opening(self) -> str:
+        known = self.memory.facts(self.person) or self.memory.visits(self.person)
+        return prompt.START.format(extra=prompt.KNOWN if known else prompt.NEW)
+
+    def _situation(self) -> str:
+        t = datetime.now(ZoneInfo(self.places.city["timezone"]))
+        where = f"near {self.places.nearest_area(self.here)}" if self.here else "not shared"
+        on_screen = self.screen["title"] or self.screen["kind"] if self.screen else "nothing"
+        return (f"<now>{t:%A %d %B %Y, %I:%M %p}. Their location: {where}. On the screen: {on_screen}. "
+                f"They are speaking {self.language}.</now>\n")
+
+    def _loop(self, turn: Turn, added: list[dict]) -> None:
+        for step in range(MAX_STEPS):
+            reply = self._ask(turn, added, last=step == MAX_STEPS - 1)
+            if reply is None:  # interrupted
+                return
+            calls = [b for b in reply.content if b.type == "tool_use"]
+            if reply.stop_reason == "refusal":
+                turn.say("I can't help with that one. Shall we get back to food?")
+                added[:] = [added[0], {"role": "assistant", "content": " ".join(turn.sentences)}]
+                return
+            if reply.stop_reason != "tool_use" or not calls:
+                text = [b.to_dict() for b in reply.content if b.type != "tool_use"]
+                if not any(b["type"] == "text" and b["text"].strip() for b in text) and not turn.sentences:
+                    turn.say("Sorry, say that once more?")
+                    text = [{"type": "text", "text": turn.sentences[-1]}]
+                added.append({"role": "assistant", "content": text})
+                return
+            turn.flush()
+            added.append({"role": "assistant", "content": [b.to_dict() for b in reply.content]})
+            results = []
+            for call in calls:
+                body, failed = self._use(turn, call.name, call.input)
+                results.append({"type": "tool_result", "tool_use_id": call.id, "is_error": failed,
+                                "content": json.dumps(body, ensure_ascii=False)})
+            added.append({"role": "user", "content": results})
+
+    def _ask(self, turn: Turn, added: list[dict], last: bool):
+        s = self.settings
+        extra = {"provider": {"order": ["anthropic"]}} if s.provider == "openrouter" else None
+        cost = None
+        with self.client.messages.stream(
+            model=s.model, max_tokens=4000, system=self.system, tools=TOOLS,
+            tool_choice={"type": "none"} if last else {"type": "auto"},
+            output_config={"effort": s.effort}, cache_control={"type": "ephemeral"},
+            messages=self.messages + added, extra_body=extra,
+        ) as stream:
+            for event in stream:
+                if turn.cancelled:
+                    # Usage isn't final yet, so record what the start of the reply reported.
+                    self._charge(stream.current_message_snapshot.usage)
+                    return None
+                if event.type == "text":
+                    turn.feed(event.text)
+                elif event.type == "message_delta":
+                    cost = getattr(event.usage, "cost", None)  # OpenRouter reports the real cost here
+            reply = stream.get_final_message()
+        self._charge(reply.usage, cost)
+        return reply
+
+    def _charge(self, usage, reported=None) -> None:
+        if not isinstance(reported, (int, float)):
+            pin, pout = self.settings.price
+            reported = ((usage.input_tokens or 0) * pin + (usage.cache_creation_input_tokens or 0) * pin * 1.25
+                        + (usage.cache_read_input_tokens or 0) * pin * 0.1 + (usage.output_tokens or 0) * pout) / 1e6
+        self.memory.add_spend(reported)
+
+    # Tools
+    def _use(self, turn: Turn, name: str, args) -> tuple[dict, bool]:
+        if name not in _SCHEMAS:
+            return {"error": f"There is no tool called {name}."}, True
+        if problem := check(args, _SCHEMAS[name]):
+            return {"error": problem}, True
+        try:
+            result = getattr(self, f"_do_{name}")(turn, **args)
+        except Exception:
+            log.exception("Tool %s failed", name)
+            return {"error": "That didn't work. Carry on without it."}, True
+        return result, "error" in result
+
+    def _do_find_places(self, turn: Turn, say_first: str = "", **search) -> dict:
+        if say_first and not turn.sentences:
+            turn.say(say_first)
+        result = self.places.find(self.person, here=self.here, **search)
+        self._found.update(p["id"] for p in result["places"])
+        return result
+
+    def _do_show(self, turn: Turn, kind: str, title: str = "", items=(), lines=()) -> dict:
+        if kind == "clear":
+            self.screen = None
+            return {"ok": True}
+        if kind == "note":
+            if not lines:
+                return {"error": "A note needs lines."}
+            self.screen = {"kind": kind, "title": title, "lines": [speakable(x) for x in lines[:8]]}
+            return {"ok": True}
+        found = [(self.places.by_id[i["place_id"]] if i["place_id"] in self._found else None, speakable(i["why"]))
+                 for i in items]
+        unknown = [i["place_id"] for i, (p, _) in zip(items, found) if p is None]
+        if unknown or not found:
+            return {"error": f"Use place ids from find_places. Not recognised: {unknown}"}
+        self.screen = {"kind": kind, "title": title, "items": [{"place": p, "why": why} for p, why in found[:8]]}
+        self.memory.note_suggested(self.person, [p for p, _ in found])
+        return {"ok": True}
+
+    def _do_remember(self, turn: Turn, kind: str, value: str) -> dict:
+        return {"ok": True, "fact_id": self.memory.remember(self.person, kind, value)}
+
+    def _do_forget(self, turn: Turn, fact_id: int) -> dict:
+        return {"ok": True} if self.memory.forget_fact(self.person, fact_id) else {"error": "No such fact."}
+
+    def _do_log_visit(self, turn: Turn, place: str, status: str, rating: int | None = None, note: str = "") -> dict:
+        found = self.places.resolve(place)
+        if found is None:
+            if re.fullmatch(r"p\d+", place):
+                return {"error": "No such place id."}
+            found = {"key": self.places.key(place, ""), "name": place, "cuisines": []}
+        if rating is not None:
+            rating = min(5, max(1, rating))
+        self.memory.log_visit(self.person, found, status, rating, note)
+        return {"ok": True, "place": found["name"]}

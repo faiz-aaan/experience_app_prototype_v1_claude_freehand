@@ -1,0 +1,1374 @@
+{
+ "city": "Chennai",
+ "timezone": "Asia/Kolkata",
+ "center": [
+  13.04,
+  80.245
+ ],
+ "bbox": [
+  12.75,
+  80.05,
+  13.2,
+  80.33
+ ],
+ "currency": "₹",
+ "aliases": {
+  "omr": "Thoraipakkam",
+  "old mahabalipuram road": "Thoraipakkam",
+  "ecr": "Neelankarai",
+  "tidel park": "Taramani",
+  "elliots beach": "Besant Nagar",
+  "marina beach": "Triplicane",
+  "marina": "Triplicane",
+  "parrys corner": "Parrys",
+  "mount road": "Thousand Lights",
+  "raja annamalaipuram": "RA Puram",
+  "thyagaraya nagar": "T Nagar",
+  "chennai central": "Park Town",
+  "airport": "Pallavaram",
+  "kandanchavadi": "Perungudi"
+ },
+ "areas": {
+  "Adyar": [
+   13.0067,
+   80.257
+  ],
+  "Besant Nagar": [
+   13.0003,
+   80.2667
+  ],
+  "Thiruvanmiyur": [
+   12.983,
+   80.2594
+  ],
+  "Taramani": [
+   12.9863,
+   80.2432
+  ],
+  "Velachery": [
+   12.9791,
+   80.2209
+  ],
+  "Guindy": [
+   13.0067,
+   80.2206
+  ],
+  "Mylapore": [
+   13.0339,
+   80.2694
+  ],
+  "Triplicane": [
+   13.0588,
+   80.2757
+  ],
+  "Chepauk": [
+   13.0627,
+   80.2792
+  ],
+  "Nungambakkam": [
+   13.0595,
+   80.2425
+  ],
+  "T Nagar": [
+   13.0418,
+   80.2341
+  ],
+  "Alwarpet": [
+   13.0339,
+   80.252
+  ],
+  "Teynampet": [
+   13.0405,
+   80.2503
+  ],
+  "Nandanam": [
+   13.03,
+   80.24
+  ],
+  "RA Puram": [
+   13.0268,
+   80.256
+  ],
+  "Kotturpuram": [
+   13.0184,
+   80.243
+  ],
+  "Egmore": [
+   13.0732,
+   80.2609
+  ],
+  "Park Town": [
+   13.079,
+   80.275
+  ],
+  "George Town": [
+   13.0939,
+   80.287
+  ],
+  "Parrys": [
+   13.089,
+   80.288
+  ],
+  "Sowcarpet": [
+   13.0925,
+   80.279
+  ],
+  "Royapuram": [
+   13.1137,
+   80.2954
+  ],
+  "Kilpauk": [
+   13.0826,
+   80.2418
+  ],
+  "Chetpet": [
+   13.0714,
+   80.2417
+  ],
+  "Purasaiwakkam": [
+   13.0896,
+   80.2553
+  ],
+  "Pattalam": [
+   13.099,
+   80.26
+  ],
+  "Vepery": [
+   13.0857,
+   80.2636
+  ],
+  "Anna Nagar": [
+   13.085,
+   80.2101
+  ],
+  "Arumbakkam": [
+   13.0724,
+   80.2102
+  ],
+  "Choolaimedu": [
+   13.063,
+   80.225
+  ],
+  "Kodambakkam": [
+   13.0521,
+   80.2255
+  ],
+  "Vadapalani": [
+   13.05,
+   80.2121
+  ],
+  "Ashok Nagar": [
+   13.0373,
+   80.2123
+  ],
+  "Saidapet": [
+   13.0213,
+   80.2231
+  ],
+  "Koyambedu": [
+   13.0694,
+   80.1948
+  ],
+  "Porur": [
+   13.0382,
+   80.1565
+  ],
+  "Perungudi": [
+   12.9654,
+   80.2461
+  ],
+  "Thoraipakkam": [
+   12.9416,
+   80.2362
+  ],
+  "Sholinganallur": [
+   12.901,
+   80.2279
+  ],
+  "Navalur": [
+   12.8459,
+   80.2265
+  ],
+  "Siruseri": [
+   12.834,
+   80.22
+  ],
+  "Egattur": [
+   12.833,
+   80.229
+  ],
+  "Kelambakkam": [
+   12.787,
+   80.22
+  ],
+  "Pallavaram": [
+   12.9675,
+   80.1491
+  ],
+  "Chromepet": [
+   12.9516,
+   80.1462
+  ],
+  "Tambaram": [
+   12.9249,
+   80.1
+  ],
+  "Madipakkam": [
+   12.9623,
+   80.1986
+  ],
+  "Medavakkam": [
+   12.9171,
+   80.1923
+  ],
+  "Neelankarai": [
+   12.949,
+   80.259
+  ],
+  "Injambakkam": [
+   12.9198,
+   80.251
+  ],
+  "Uthandi": [
+   12.869,
+   80.243
+  ],
+  "Kovalam": [
+   12.791,
+   80.251
+  ],
+  "Thousand Lights": [
+   13.06,
+   80.253
+  ],
+  "Royapettah": [
+   13.054,
+   80.264
+  ],
+  "Perambur": [
+   13.121,
+   80.2326
+  ],
+  "Ambattur": [
+   13.1143,
+   80.1548
+  ]
+ },
+ "note": "Starter list gathered from public web pages in December 2026. Coordinates are neighbourhood centres, so distances are approximate.",
+ "places": [
+  {
+   "name": "Murugan Idli Shop",
+   "area": "Besant Nagar",
+   "cuisines": [
+    "south indian",
+    "tiffin",
+    "breakfast"
+   ],
+   "known_for": "Soft idlis with several chutneys, dosas, jigarthanda",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": null,
+   "address": "6th Avenue, Besant Nagar",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Murugan Idli Shop",
+   "area": "Park Town",
+   "cuisines": [
+    "south indian",
+    "tiffin",
+    "breakfast"
+   ],
+   "known_for": "Ghee podi idli, sambar, jigarthanda",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": null,
+   "address": "1113 Poonamallee High Rd, Periamet",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Ratna Cafe",
+   "area": "Triplicane",
+   "cuisines": [
+    "south indian",
+    "tiffin",
+    "breakfast",
+    "coffee"
+   ],
+   "known_for": "Idli drowned in sambar, filter coffee; running since 1948",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "Triplicane High Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Rayar's Mess",
+   "area": "Mylapore",
+   "cuisines": [
+    "south indian",
+    "tiffin",
+    "breakfast",
+    "coffee"
+   ],
+   "known_for": "Tiny old mess for idli, vada, pongal, kara chutney and filter coffee; seats under 20",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": null,
+   "address": "31 Arundale St, Mylapore",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Mylai Karpagambal Mess",
+   "area": "Mylapore",
+   "cuisines": [
+    "south indian",
+    "tiffin",
+    "breakfast",
+    "coffee"
+   ],
+   "known_for": "Keerai vadai, vazhaithandu adai with avial, filter coffee; reviews are mixed",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": null,
+   "address": "20 E Mada St, Mylapore",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Mylapore Jannal Kadai",
+   "area": "Mylapore",
+   "cuisines": [
+    "street food",
+    "snacks",
+    "south indian"
+   ],
+   "known_for": "Bajjis, bondas, idlis and pongal handed out through a house window; standing only, evenings",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "12/1 Ponnambala Vadhyar St, Mylapore",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Kalathi Rose Milk Shop",
+   "area": "Mylapore",
+   "cuisines": [
+    "drinks",
+    "dessert"
+   ],
+   "known_for": "Rose milk since 1927",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "5 N Mada St, Mylapore",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Akka Adaii Kadai",
+   "area": "Mylapore",
+   "cuisines": [
+    "street food",
+    "tiffin",
+    "south indian"
+   ],
+   "known_for": "Adai dosa and paniyaram",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "Near Velleeswarar Temple, Mylapore",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Mami's Mess",
+   "area": "Mylapore",
+   "cuisines": [
+    "snacks",
+    "tiffin",
+    "south indian"
+   ],
+   "known_for": "Bajjis, bondas and kozhukattai",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "Next to Bharatiya Vidya Bhavan, Mylapore",
+   "source": "lakshmisharath.com (2015)"
+  },
+  {
+   "name": "Krishna Restaurant",
+   "area": "Mylapore",
+   "cuisines": [
+    "south indian",
+    "udupi"
+   ],
+   "known_for": "Udupi-style thalis and dosas",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "72-75 Dr Radha Krishnan Salai, Mylapore",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Dakshin",
+   "area": "Alwarpet",
+   "cuisines": [
+    "south indian",
+    "kerala",
+    "andhra",
+    "chettinad",
+    "fine dining"
+   ],
+   "known_for": "Thalis from across the south with live classical music; since 1989",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": null,
+   "address": "135 Old TTK Rd, Alwarpet",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Southern Spice",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "south indian",
+    "chettinad",
+    "kerala",
+    "fine dining"
+   ],
+   "known_for": "Upscale thalis from the southern states",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": null,
+   "address": "Taj Coromandel, Uthamar Gandhi Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Annalakshmi Restaurant",
+   "area": "Chetpet",
+   "cuisines": [
+    "indian",
+    "fine dining",
+    "buffet"
+   ],
+   "known_for": "Vegetarian thali in a temple-like room, run as a non-profit",
+   "veg": "only",
+   "price_level": "high",
+   "price_each": null,
+   "address": "6 Mayor Ramanathan Salai, Spur Tank Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Mathsya",
+   "area": "Egmore",
+   "cuisines": [
+    "south indian",
+    "udupi",
+    "north indian",
+    "chinese",
+    "coffee"
+   ],
+   "known_for": "Udupi dosas and Mysore filter coffee",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "1 Tamil Salai, Egmore",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Junior Kuppanna",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "kongu",
+    "chettinad",
+    "biryani",
+    "south indian"
+   ],
+   "known_for": "Kongu-style mutton dishes and biryani",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "35 Kodambakkam High Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Buhari",
+   "area": "George Town",
+   "cuisines": [
+    "biryani",
+    "mughlai",
+    "indian"
+   ],
+   "known_for": "The historic eatery credited with Chicken 65",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "107 Linghi Chetty St, Mannadi",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Benjarong",
+   "area": "Alwarpet",
+   "cuisines": [
+    "thai",
+    "asian"
+   ],
+   "known_for": "Long-running Thai restaurant with a deep menu",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": null,
+   "address": "146 TTK Rd, Alwarpet",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Teppan",
+   "area": "Alwarpet",
+   "cuisines": [
+    "japanese",
+    "sushi",
+    "asian"
+   ],
+   "known_for": "Live teppanyaki grill and sushi",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "146 TTK Rd, Alwarpet",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Kappa Chakka Kandhari",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "kerala",
+    "seafood"
+   ],
+   "known_for": "Kerala home-style food: tapioca, jackfruit, seafood",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": null,
+   "address": "10 Haddows Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Nair Mess",
+   "area": "Chepauk",
+   "cuisines": [
+    "kerala",
+    "seafood"
+   ],
+   "known_for": "Banana-leaf Kerala meals with fish fry and prawn fry",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": null,
+   "address": "22 Mohammed Abdullah Sahib St, Chepauk",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Puttu Kadai",
+   "area": "Triplicane",
+   "cuisines": [
+    "kerala",
+    "street food"
+   ],
+   "known_for": "Steamed puttu with curries",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "101 Triplicane High Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Nasi and Mee",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "malaysian",
+    "singaporean",
+    "asian"
+   ],
+   "known_for": "Malaysian noodles and rice from an open kitchen, iced Milo",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "Khader Nawaz Khan Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Mr. Ong",
+   "area": "Guindy",
+   "cuisines": [
+    "singaporean",
+    "asian"
+   ],
+   "known_for": "Singapore dishes at the Park Hyatt",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "39 Velachery Main Rd, Guindy",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Pan Asian",
+   "area": "Guindy",
+   "cuisines": [
+    "chinese",
+    "japanese",
+    "thai",
+    "asian",
+    "fine dining"
+   ],
+   "known_for": "Dim sum and pan-Asian plates at ITC Grand Chola",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": null,
+   "address": "63 Anna Salai, Guindy",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Madras Pavilion",
+   "area": "Guindy",
+   "cuisines": [
+    "buffet",
+    "indian",
+    "asian",
+    "fine dining"
+   ],
+   "known_for": "Huge hotel buffet with biryani and desserts",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": 2750,
+   "address": "ITC Grand Chola, 63 Anna Salai",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Royal Vega",
+   "area": "Guindy",
+   "cuisines": [
+    "indian",
+    "fine dining"
+   ],
+   "known_for": "Vegetarian fine dining with royal thalis and a seasonal menu",
+   "veg": "only",
+   "price_level": "high",
+   "price_each": null,
+   "address": "ITC Grand Chola, 63 Anna Salai",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Golden Dragon",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "chinese",
+    "fine dining"
+   ],
+   "known_for": "Cantonese food and dim sum at the Taj",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "Taj Coromandel, Uthamar Gandhi Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Flower Drum",
+   "area": "Egmore",
+   "cuisines": [
+    "chinese",
+    "thai"
+   ],
+   "known_for": "All-vegetarian Chinese and Thai",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "46 Pantheon Rd, Egmore",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Aeseo",
+   "area": "RA Puram",
+   "cuisines": [
+    "korean",
+    "barbecue"
+   ],
+   "known_for": "Korean barbecue grilled at the table",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "15 East Ave, Kesavaperumalpuram",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Another Kitchen",
+   "area": "Adyar",
+   "cuisines": [
+    "korean",
+    "japanese"
+   ],
+   "known_for": "Korean barbecue, kimbap, bibimbap",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "37 2nd Main Rd, Kasturba Nagar, Adyar",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Ambrosia",
+   "area": "Teynampet",
+   "cuisines": [
+    "korean",
+    "japanese",
+    "bakery",
+    "cafe",
+    "dessert"
+   ],
+   "known_for": "Korean and Japanese buns, such as red bean and cream cheese",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "11/139 Cenotaph Rd, Teynampet",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Soy Soi",
+   "area": "Kotturpuram",
+   "cuisines": [
+    "asian",
+    "japanese",
+    "thai",
+    "chinese"
+   ],
+   "known_for": "Sushi, ramen, dim sum and Thai dishes",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": null,
+   "address": "2/10 Gandhi Mandapam Rd, Kotturpuram",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "North East Kitchen",
+   "area": "Egmore",
+   "cuisines": [
+    "north east indian",
+    "korean",
+    "chinese",
+    "momos"
+   ],
+   "known_for": "North-eastern food and momos on a budget",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "24 Wellingdon Estate, Ethiraj Salai",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Kailash Kitchen",
+   "area": "Choolaimedu",
+   "cuisines": [
+    "tibetan",
+    "momos"
+   ],
+   "known_for": "Momos and Tibetan noodles",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "2/3 Choolaimedu High Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Koox",
+   "area": "Nandanam",
+   "cuisines": [
+    "japanese",
+    "chinese",
+    "asian",
+    "bar"
+   ],
+   "known_for": "Rooftop Asian grill with city views",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "11 Chamiers Rd, Nandanam",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Atho Street Food",
+   "area": "Parrys",
+   "cuisines": [
+    "burmese",
+    "street food"
+   ],
+   "known_for": "Atho, the tossed Burmese noodles Chennai adopted",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "Parry's Corner, George Town",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Atho Man",
+   "area": "Royapuram",
+   "cuisines": [
+    "burmese",
+    "street food",
+    "biryani"
+   ],
+   "known_for": "Atho in vegetarian and non-vegetarian versions",
+   "veg": "yes",
+   "price_level": "low",
+   "price_each": null,
+   "address": "82 MS Koil St, Royapuram",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Seena Bhai Dosa Centre",
+   "area": "Sowcarpet",
+   "cuisines": [
+    "street food",
+    "dosa",
+    "south indian"
+   ],
+   "known_for": "Ghee podi dosa, podi idli and uttapam, eaten standing",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": null,
+   "address": "10/111 NSC Bose Rd, Sowcarpet",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Kakada Ramprasad",
+   "area": "Sowcarpet",
+   "cuisines": [
+    "north indian",
+    "chaat",
+    "sweets",
+    "dessert",
+    "street food"
+   ],
+   "known_for": "Aloo tikki chaat and jalebis on Mint Street",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "Mint St, Sowcarpet",
+   "source": "lakshmisharath.com (2015)"
+  },
+  {
+   "name": "Kakada Ramprasad",
+   "area": "Kilpauk",
+   "cuisines": [
+    "north indian",
+    "chaat",
+    "sweets",
+    "dessert"
+   ],
+   "known_for": "Pav bhaji, bhel puri and jalebi",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": null,
+   "address": "32 Ormes Rd, Kilpauk",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Anmol Lassi",
+   "area": "Sowcarpet",
+   "cuisines": [
+    "drinks",
+    "dessert"
+   ],
+   "known_for": "Kesar lassi and masala buttermilk; reported closed on Sundays",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "Mint St, Sowcarpet",
+   "source": "lakshmisharath.com (2015)"
+  },
+  {
+   "name": "Variety Dosa Kadai",
+   "area": "T Nagar",
+   "cuisines": [
+    "street food",
+    "dosa",
+    "south indian"
+   ],
+   "known_for": "Podi dosa, channa parotta and kal dosa",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": null,
+   "address": "25/101 Venkatanarayana Rd, T Nagar",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Geetham Veg Restaurant",
+   "area": "T Nagar",
+   "cuisines": [
+    "south indian",
+    "north indian",
+    "chinese"
+   ],
+   "known_for": "Dosa, idli, pongal, adai and aviyal",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "102/82 GN Chetty Rd, T Nagar",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Madurai Famous Jigarthanda",
+   "area": "Purasaiwakkam",
+   "cuisines": [
+    "drinks",
+    "dessert"
+   ],
+   "known_for": "Jigarthanda, the cold milk, almond gum and ice cream drink",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "265 Purasawalkam High Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Bombay Kulfi",
+   "area": "Vepery",
+   "cuisines": [
+    "dessert",
+    "ice cream"
+   ],
+   "known_for": "Kulfi in many flavours",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "36/1 EVK Sampath Salai, Vepery",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "IND Idiyappam",
+   "area": "Pattalam",
+   "cuisines": [
+    "street food",
+    "tiffin",
+    "south indian"
+   ],
+   "known_for": "Idiyappam with coconut milk and curry",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "16a New Farrance Rd, Pattalam",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Sukkubhai Biryani",
+   "area": "Thousand Lights",
+   "cuisines": [
+    "biryani",
+    "halal"
+   ],
+   "known_for": "Tamil-style mutton and beef biryani",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "208 Anna Salai, Thousand Lights",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Kabab Corner",
+   "area": "Thousand Lights",
+   "cuisines": [
+    "mughlai",
+    "kebab",
+    "street food"
+   ],
+   "known_for": "Kebabs and beef murtaba",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": null,
+   "address": "12/1 Greams Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Bayleaf OTG",
+   "area": "Chetpet",
+   "cuisines": [
+    "bengali",
+    "rolls",
+    "kebab",
+    "biryani"
+   ],
+   "known_for": "Kolkata kathi rolls",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "3/5 1st Avenue, Harrington Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Eatalica",
+   "area": "Alwarpet",
+   "cuisines": [
+    "italian",
+    "burgers",
+    "continental"
+   ],
+   "known_for": "Pasta and big steak burgers",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "38/1 Cooperative Colony, Alwarpet",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "The Fat Boy",
+   "area": "Alwarpet",
+   "cuisines": [
+    "pizza",
+    "burgers",
+    "continental"
+   ],
+   "known_for": "Pizza and comfort food",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "18 1st Cross St, Cooperative Colony",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Royal Sandwich",
+   "area": "Alwarpet",
+   "cuisines": [
+    "sandwiches",
+    "snacks",
+    "street food"
+   ],
+   "known_for": "More than 70 sandwiches",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 60,
+   "address": "154 TTK Rd, Alwarpet",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Eating Circles",
+   "area": "Alwarpet",
+   "cuisines": [
+    "south indian",
+    "karnataka",
+    "dosa"
+   ],
+   "known_for": "Mysore masala and red rice dosas, self-serve",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": null,
+   "address": "64 CP Ramaswamy Rd, Abiramapuram",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Prems Graama Bhojanam",
+   "area": "Adyar",
+   "cuisines": [
+    "south indian",
+    "millet",
+    "healthy"
+   ],
+   "known_for": "Millet and red rice meals",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "23/10 3rd Main Rd, Kasturba Nagar, Adyar",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Sangeetha Veg Restaurant",
+   "area": "Adyar",
+   "cuisines": [
+    "south indian",
+    "tiffin"
+   ],
+   "known_for": "Dosas, idlis and filter coffee",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "7 Gandhi Nagar 1st Main Rd, Adyar",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Mytheesh Bhajji Stall",
+   "area": "Besant Nagar",
+   "cuisines": [
+    "street food",
+    "snacks"
+   ],
+   "known_for": "Hot bhajjis by Elliot's Beach",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": null,
+   "address": "Near Elliot's Beach, Besant Nagar",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Chamiers Cafe",
+   "area": "RA Puram",
+   "cuisines": [
+    "cafe",
+    "continental",
+    "breakfast"
+   ],
+   "known_for": "International plates, salads and breakfast in an old house",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": null,
+   "address": "Chamiers Rd, RA Puram",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Seasonal Tastes",
+   "area": "Velachery",
+   "cuisines": [
+    "buffet",
+    "indian",
+    "asian",
+    "continental",
+    "fine dining"
+   ],
+   "known_for": "Wide hotel buffet at the Westin",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": null,
+   "address": "154 Velachery Main Rd",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "East Coast at Madras Square",
+   "area": "Neelankarai",
+   "cuisines": [
+    "italian",
+    "continental",
+    "indian",
+    "brunch"
+   ],
+   "known_for": "Brunch, crab cakes and pesto fish near the sea",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "2/520 Sandeep Avenue, Neelankarai",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Hibiscus Cafe",
+   "area": "Injambakkam",
+   "cuisines": [
+    "cafe",
+    "continental",
+    "asian"
+   ],
+   "known_for": "Cabanas beside a small lake",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "235/1 East Coast Rd, Injambakkam",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "The Beach by Madras Square",
+   "area": "Uthandi",
+   "cuisines": [
+    "seafood",
+    "pizza",
+    "bar",
+    "continental"
+   ],
+   "known_for": "Wood-fired pizza and seafood platters by the beach",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": null,
+   "address": "Nainarkuppam, Uthandi",
+   "source": "wanderlog.com"
+  },
+  {
+   "name": "Nandhana Palace",
+   "area": "Egattur",
+   "cuisines": [
+    "andhra",
+    "biryani"
+   ],
+   "known_for": "Andhra meals and biryani",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": 550,
+   "address": "12 Rajiv Gandhi Salai, Egattur",
+   "source": "roofandfloor.com"
+  },
+  {
+   "name": "Zaitoon",
+   "area": "Egattur",
+   "cuisines": [
+    "arabian",
+    "barbecue",
+    "seafood"
+   ],
+   "known_for": "Arabian grills",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 600,
+   "address": "34 Rajiv Gandhi Salai, Egattur",
+   "source": "roofandfloor.com"
+  },
+  {
+   "name": "Dindigul Thalappakatti",
+   "area": "Navalur",
+   "cuisines": [
+    "biryani",
+    "south indian",
+    "chettinad"
+   ],
+   "known_for": "Dindigul-style biryani",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 450,
+   "address": "Rajiv Gandhi Salai, Navalur",
+   "source": "roofandfloor.com"
+  },
+  {
+   "name": "Dindigul Thalappakatti",
+   "area": "Thoraipakkam",
+   "cuisines": [
+    "biryani",
+    "south indian"
+   ],
+   "known_for": "Dindigul-style biryani",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "Thoraipakkam",
+   "source": "things.in"
+  },
+  {
+   "name": "Orange Wok",
+   "area": "Thoraipakkam",
+   "cuisines": [
+    "chinese",
+    "thai",
+    "malaysian",
+    "asian",
+    "seafood"
+   ],
+   "known_for": "Casual pan-Asian and seafood",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 400,
+   "address": "410 Chandrasekhar Avenue, Thoraipakkam",
+   "source": "roofandfloor.com"
+  },
+  {
+   "name": "Coastal Aroma",
+   "area": "Thoraipakkam",
+   "cuisines": [
+    "seafood",
+    "goan",
+    "chinese"
+   ],
+   "known_for": "Fried crab, prawns and Goan fish curry",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "200 Feet Radial Rd, Thoraipakkam",
+   "source": "roofandfloor.com"
+  },
+  {
+   "name": "Sangeetha Veg Restaurant",
+   "area": "Thoraipakkam",
+   "cuisines": [
+    "south indian",
+    "north indian",
+    "chinese"
+   ],
+   "known_for": "Vegetarian food from across India",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": 475,
+   "address": "2/96 OMR, Thoraipakkam",
+   "source": "roofandfloor.com"
+  },
+  {
+   "name": "Geetham Veg Restaurant",
+   "area": "Thoraipakkam",
+   "cuisines": [
+    "south indian"
+   ],
+   "known_for": "South Indian vegetarian meals and tiffin",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "Thoraipakkam",
+   "source": "things.in"
+  },
+  {
+   "name": "Bhatinda Xpress",
+   "area": "Thoraipakkam",
+   "cuisines": [
+    "north indian",
+    "punjabi",
+    "chinese"
+   ],
+   "known_for": "Lively Punjabi food",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 600,
+   "address": "200 Feet Radial Rd, Thoraipakkam",
+   "source": "roofandfloor.com"
+  },
+  {
+   "name": "Anjappar Chettinad Restaurant",
+   "area": "Thoraipakkam",
+   "cuisines": [
+    "chettinad",
+    "south indian",
+    "biryani"
+   ],
+   "known_for": "Spicy Chettinad food",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "OMR, Thoraipakkam",
+   "source": "things.in"
+  },
+  {
+   "name": "Writer's Cafe",
+   "area": "Thoraipakkam",
+   "cuisines": [
+    "cafe",
+    "coffee",
+    "continental"
+   ],
+   "known_for": "Books, food and coffee",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": null,
+   "address": "Thoraipakkam",
+   "source": "things.in"
+  },
+  {
+   "name": "Pedreno's",
+   "area": "Perungudi",
+   "cuisines": [
+    "italian",
+    "mexican",
+    "pizza",
+    "continental",
+    "dessert"
+   ],
+   "known_for": "A 30-inch pizza and gelato",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "OMR, Perungudi",
+   "source": "roofandfloor.com"
+  },
+  {
+   "name": "Savoury Sea Shell",
+   "area": "Perungudi",
+   "cuisines": [
+    "arabian",
+    "indian"
+   ],
+   "known_for": "Arabian and multi-cuisine meals",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 600,
+   "address": "391/1 OMR, Kandanchavadi",
+   "source": "roofandfloor.com"
+  }
+ ]
+}

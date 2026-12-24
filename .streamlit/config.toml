@@ -1,0 +1,13 @@
+[theme]
+base = "dark"
+primaryColor = "#f6bd27"
+backgroundColor = "#062417"
+secondaryBackgroundColor = "#0d3a26"
+textColor = "#f3f8f3"
+font = "Hind Madurai:https://fonts.googleapis.com/css2?family=Hind+Madurai:wght@400;500;600&display=swap, sans-serif"
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"

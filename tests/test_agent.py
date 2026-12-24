@@ -1,0 +1,126 @@
+import json
+import time
+
+from guide.agent import Turn
+
+FIND = ("find_places", {"say_first": "Let me think.", "query": "tiffin", "near": "Mylapore"})
+
+
+def tool_results(request):
+    return [json.loads(b["content"]) for b in request["body"]["messages"][-1]["content"]]
+
+
+def show_first_two(body):
+    found = json.loads(body["messages"][-1]["content"][0]["content"])["places"][:2]
+    return [None, ("show", {"kind": "places", "title": "Two ideas", "items": [{"place_id": p["id"], "why": "Good"} for p in found]})]
+
+
+def test_a_full_turn_searches_shows_and_speaks(claude, guide, ask):
+    claude.script = [[None, FIND], show_first_two, ["Try the first one. It's lovely."]]
+    turn = ask("breakfast ideas?")
+    assert turn.sentences == ["Let me think.", "Try the first one.", "It's lovely."]
+    assert guide.screen["kind"] == "places" and len(guide.screen["items"]) == 2
+    sent = claude.requests[0]
+    assert sent["headers"]["authorization"] == "Bearer sk-or-test" and "x-api-key" not in sent["headers"]
+    assert sent["body"]["model"] == "anthropic/claude-haiku-5.5"
+
+
+def test_an_anthropic_key_never_goes_to_openrouter(claude, memory, places, guide, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-secret")
+    other = type(guide)(guide.settings, memory, places, "asha")
+    claude.script = [["Hi."]]
+    other.hear("hi")
+    other._thread.join(10)
+    assert "sk-ant-secret" not in json.dumps(claude.requests)
+
+
+def test_thinking_is_kept_within_a_turn_and_dropped_after(claude, guide, ask):
+    claude.script = [[None, FIND], [None, "Rayar's Mess."], ["Sure."]]
+    ask("breakfast?")
+    assert '"thinking"' in json.dumps(claude.requests[1]["body"]["messages"])
+    ask("thanks")
+    assert '"thinking"' not in json.dumps(claude.requests[2]["body"]["messages"])
+
+
+def test_talking_alone_leaves_the_screen_empty(claude, guide, ask):
+    claude.script = [["Hello! What should I call you?"]]
+    ask(None)
+    assert guide.screen is None
+
+
+def test_cannot_show_a_place_it_did_not_find(claude, guide, ask):
+    claude.script = [[("show", {"kind": "places", "items": [{"place_id": "p5", "why": "x"}]})], ["Sorry."]]
+    ask("show me")
+    assert guide.screen is None and "error" in tool_results(claude.requests[1])[0]
+
+
+def test_bad_tool_input_goes_back_as_an_error(claude, guide, ask):
+    claude.script = [[("find_places", {"query": 5}), ("nonsense", {})], ["Okay."]]
+    ask("hm")
+    results = claude.requests[1]["body"]["messages"][-1]["content"]
+    assert [r["is_error"] for r in results] == [True, True]
+
+
+def test_memory_reaches_the_next_conversation(claude, memory, guide, ask):
+    claude.script = [[("remember", {"kind": "diet", "value": "vegetarian"}),
+                      ("log_visit", {"place": "Rayar's Mess", "status": "planned"})], ["Enjoy!"], ["How was it?"]]
+    ask("I'm veg, going to Rayar's")
+    later = type(guide)(guide.settings, memory, guide.places, "asha")
+    later.hear(None)
+    later._thread.join(10)
+    system = claude.requests[-1]["body"]["system"]
+    assert "diet: vegetarian" in system and "haven't heard back" in system and "Rayar's Mess, Mylapore" in system
+    assert "You know them" in claude.requests[-1]["body"]["messages"][0]["content"]
+
+
+def test_people_do_not_share_memory(memory):
+    memory.remember("asha", "like", "dosa")
+    assert "dosa" not in memory.summary("ravi")
+
+
+def test_places_said_aloud_count_as_suggested(claude, memory, guide, ask):
+    claude.script = [[FIND], lambda b: [f"Go to {json.loads(b['messages'][-1]['content'][0]['content'])['places'][0]['name']}."]]
+    ask("breakfast?")
+    assert len(memory.recently_suggested("asha")) == 1
+
+
+def test_interrupting_keeps_the_conversation_usable(claude, guide, ask):
+    claude.delay = 0.03
+    claude.script = [["One two three. " * 40], ["Sure, somewhere else."]]
+    first = guide.hear("ideas?")
+    time.sleep(0.4)
+    turn = ask("no, wait")
+    assert first.cancelled and turn.sentences == ["Sure, somewhere else."]
+    roles = [m["role"] for m in claude.requests[-1]["body"]["messages"]]
+    assert roles == ["user", "assistant", "user"]
+
+
+def test_stops_at_the_spending_limit(claude, memory, guide, ask):
+    claude.usage = {"cost": 1.6}
+    claude.script = [["Hi there."]]
+    ask("hi")
+    assert memory.spent() == 1.6
+    assert "spending limit" in ask("more?").sentences[0]
+    assert len(claude.requests) == 1
+
+
+def test_estimates_cost_when_none_is_reported(claude, memory, ask):
+    claude.script = [["Hi there."]]
+    ask("hi")
+    assert abs(memory.spent() - (1000 * 0.10 + 100 * 0.50) / 1e6) < 1e-9
+
+
+def test_explains_failures_and_recovers(claude, guide, ask):
+    claude.script = [401, 402, ["Back again."]]
+    assert "key" in ask("hi").sentences[0]
+    assert "credits" in ask("hi").sentences[0]
+    assert ask("hi").sentences == ["Back again."]
+
+
+def test_sentences_are_released_early_and_cleaned():
+    turn = Turn(1)
+    turn.feed("Try **Ratna Cafe**. It's 2.5 km away")
+    assert turn.sentences == ["Try Ratna Cafe."]
+    turn.feed(", so walk! ")
+    turn.flush()
+    assert turn.sentences[1] == "It's 2.5 km away, so walk!"

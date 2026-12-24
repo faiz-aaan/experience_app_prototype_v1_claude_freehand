@@ -1,0 +1,159 @@
+"""What the guide remembers about each person, kept in one SQLite file."""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+# A new value replaces the old one for these; the other kinds add up.
+SINGLE = {"name", "diet", "budget", "home_area", "work_area"}
+KINDS = sorted(SINGLE | {"allergy", "like", "dislike", "about"})
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS facts(id INTEGER PRIMARY KEY, person TEXT, kind TEXT, value TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY, person TEXT, place_key TEXT, name TEXT,
+  area TEXT, cuisines TEXT, status TEXT, rating INTEGER, note TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS suggested(person TEXT, place_key TEXT, name TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS talk(id INTEGER PRIMARY KEY, person TEXT, who TEXT, text TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS spend(at TEXT, usd REAL);
+CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, body TEXT, at TEXT);
+"""
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def norm(text: str) -> str:
+    return re.sub(r"[^\w]+", " ", (text or "").lower().replace("'", "").replace("’", "")).strip()
+
+
+def ago(at: str) -> str:
+    days = (now() - datetime.fromisoformat(at)).days
+    return "today" if days < 1 else "yesterday" if days == 1 else f"{days} days ago"
+
+
+class Memory:
+    def __init__(self, path: Path | str):
+        self.path = str(path)
+        with closing(self._open()) as db, db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    def _open(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def _run(self, sql: str, *args) -> int:
+        with closing(self._open()) as db, db:
+            return db.execute(sql, args).rowcount
+
+    def _all(self, sql: str, *args) -> list[dict]:
+        with closing(self._open()) as db:
+            return [dict(r) for r in db.execute(sql, args)]
+
+    # Facts
+    def facts(self, person: str) -> list[dict]:
+        return self._all("SELECT * FROM facts WHERE person=? ORDER BY id", person)
+
+    def remember(self, person: str, kind: str, value: str) -> int:
+        value = value.strip()
+        with closing(self._open()) as db, db:
+            if kind in SINGLE:
+                db.execute("DELETE FROM facts WHERE person=? AND kind=?", (person, kind))
+            else:
+                db.execute(
+                    "DELETE FROM facts WHERE person=? AND kind=? AND lower(value)=lower(?)",
+                    (person, kind, value),
+                )
+            return db.execute(
+                "INSERT INTO facts(person,kind,value,at) VALUES(?,?,?,?)",
+                (person, kind, value, now().isoformat()),
+            ).lastrowid
+
+    def forget_fact(self, person: str, fact_id: int) -> bool:
+        return self._run("DELETE FROM facts WHERE person=? AND id=?", person, fact_id) > 0
+
+    def forget_everything(self, person: str) -> None:
+        for table in ("facts", "visits", "suggested", "talk"):
+            self._run(f"DELETE FROM {table} WHERE person=?", person)
+
+    # Places
+    def visits(self, person: str) -> list[dict]:
+        return self._all("SELECT * FROM visits WHERE person=? ORDER BY id DESC", person)
+
+    def log_visit(self, person: str, place: dict, status: str, rating=None, note: str = "") -> None:
+        """Record a plan or a visit. An outcome closes the open plan for the same place."""
+        with closing(self._open()) as db, db:
+            db.execute(
+                "DELETE FROM visits WHERE person=? AND place_key=? AND status='planned'",
+                (person, place["key"]),
+            )
+            db.execute(
+                "INSERT INTO visits(person,place_key,name,area,cuisines,status,rating,note,at)"
+                " VALUES(?,?,?,?,?,?,?,?,?)",
+                (person, place["key"], place["name"], place.get("area") or "",
+                 ",".join(place.get("cuisines") or []), status, rating, note, now().isoformat()),
+            )
+
+    def forget_visit(self, person: str, visit_id: int) -> bool:
+        return self._run("DELETE FROM visits WHERE person=? AND id=?", person, visit_id) > 0
+
+    def note_suggested(self, person: str, places: list[dict]) -> None:
+        for p in places:
+            self._run("INSERT INTO suggested VALUES(?,?,?,?)", person, p["key"], p["name"], now().isoformat())
+
+    def recently_suggested(self, person: str, days: int = 21) -> dict[str, str]:
+        since = (now() - timedelta(days=days)).isoformat()
+        rows = self._all(
+            "SELECT place_key, max(at) at FROM suggested WHERE person=? AND at>? GROUP BY place_key", person, since)
+        return {r["place_key"]: r["at"] for r in rows}
+
+    # Conversation
+    def add_talk(self, person: str, who: str, text: str) -> None:
+        self._run("INSERT INTO talk(person,who,text,at) VALUES(?,?,?,?)", person, who, text, now().isoformat())
+
+    def recent_talk(self, person: str, limit: int = 8) -> list[dict]:
+        return self._all("SELECT * FROM talk WHERE person=? ORDER BY id DESC LIMIT ?", person, limit)[::-1]
+
+    # Spending is shared by everyone who uses this copy of the app.
+    def add_spend(self, usd: float) -> None:
+        self._run("INSERT INTO spend VALUES(?,?)", now().isoformat(), usd)
+
+    def spent(self) -> float:
+        return self._all("SELECT coalesce(sum(usd),0) s FROM spend")[0]["s"]
+
+    # Cache for place data
+    def cache_get(self, key: str, max_days: float) -> str | None:
+        rows = self._all("SELECT body FROM cache WHERE key=? AND at>?", key,
+                         (now() - timedelta(days=max_days)).isoformat())
+        return rows[0]["body"] if rows else None
+
+    def cache_put(self, key: str, body: str) -> None:
+        self._run("INSERT OR REPLACE INTO cache VALUES(?,?,?)", key, body, now().isoformat())
+
+    def summary(self, person: str) -> str:
+        """The memory as text for the prompt."""
+        lines = [f"- [{f['id']}] {f['kind']}: {f['value']}" for f in self.facts(person)]
+        out = ["What you know about them:", *(lines or ["- Nothing yet. This is someone new."])]
+        visits = self.visits(person)
+        plans = [v for v in visits if v["status"] == "planned"]
+        been = [v for v in visits if v["status"] == "visited"]
+        if plans:
+            out.append("Places they said they'd go to, and you haven't heard back:")
+            out += [f"- {v['name']}, {v['area']} ({ago(v['at'])})" for v in plans[:5]]
+        if been:
+            out.append("Places they've been to:")
+            for v in been[:40]:
+                rating = f", rated {v['rating']}/5" if v["rating"] else ""
+                note = f", said: {v['note']}" if v["note"] else ""
+                out.append(f"- {v['name']}, {v['area']} [{v['cuisines']}] ({ago(v['at'])}{rating}{note})")
+        talk = self.recent_talk(person)
+        if talk:
+            out.append("The end of your last conversation:")
+            out += [f"- {'Them' if t['who'] == 'them' else 'You'}: {t['text'][:300]}" for t in talk]
+        return "\n".join(out)
