@@ -1,10 +1,12 @@
-"""Settings, read from environment variables first, then .streamlit/secrets.toml."""
+"""Settings, read from environment variables, then .env, then Streamlit secrets (for hosting)."""
 
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from pathlib import Path
+
+from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -35,11 +37,13 @@ class Settings:
         return next((p for k, p in PRICES.items() if k in name), max(PRICES.values()))
 
 
-def load(secrets: dict | None = None) -> Settings:
+def load(secrets: dict | None = None, env_file: Path = ROOT / ".env") -> Settings:
     secrets = secrets or {}
+    # utf-8-sig, because some Windows editors put a marker at the start of the file
+    env = dotenv_values(env_file, encoding="utf-8-sig")
 
     def get(name: str, default=None):
-        return os.environ.get(name) or secrets.get(name) or default
+        return os.environ.get(name) or env.get(name) or secrets.get(name) or default
 
     if get("OPENROUTER_API_KEY"):
         provider, key, model = "openrouter", get("OPENROUTER_API_KEY"), "anthropic/claude-haiku-5.5"

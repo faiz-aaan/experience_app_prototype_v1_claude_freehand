@@ -17,8 +17,8 @@ git clone https://github.com/faiz-aaan/experience_app_prototype_v1_claude_freeha
 cd experience_app_prototype_v1_claude_freehand
 python -m venv $HOME\food-guide-env
 & $HOME\food-guide-env\Scripts\python -m pip install -r requirements.txt
-copy .streamlit\secrets.toml.example .streamlit\secrets.toml
-notepad .streamlit\secrets.toml
+copy .env.example .env
+notepad .env
 & $HOME\food-guide-env\Scripts\python -m streamlit run app.py --server.address localhost
 ```
 
@@ -26,7 +26,7 @@ The packages go in a folder with a short path because Windows refuses very long 
 
 On macOS or Linux, run `python3 -m venv .venv`, then use `.venv/bin/python` and `cp`.
 
-Put your key in `secrets.toml` when Notepad opens it. Then tap the orb, allow the microphone, and talk. Location is optional and lets it answer "near me". Edge usually has the most natural voices.
+Put your key after `OPENROUTER_API_KEY=` when Notepad opens the file, and save it. Then tap the orb, allow the microphone, and talk. Location is optional and lets it answer "near me". Edge usually has the most natural voices.
 
 ## What it costs
 

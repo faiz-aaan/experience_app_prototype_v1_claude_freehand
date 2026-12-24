@@ -174,7 +174,7 @@ class Guide:
         try:
             if self.memory.spent() >= self.settings.spend_limit:
                 turn.say("I've reached the spending limit you set for me, so I have to stop here. "
-                         "You can raise it in the settings file.")
+                         "You can raise it in the dot env file.")
                 return
             if not self.messages or len(json.dumps(self.messages, default=str)) > MAX_HISTORY_CHARS:
                 self.messages, self._found = [], set()
@@ -183,7 +183,7 @@ class Guide:
             added.append({"role": "user", "content": self._situation() + (text or self._opening())})
             self._loop(turn, added)
         except anthropic.AuthenticationError:
-            turn.say("My key isn't being accepted. Could you check the one in the settings file?")
+            turn.say("My key isn't being accepted. Could you check the one in the dot env file?")
         except anthropic.PermissionDeniedError:
             turn.say("Your key isn't allowed to use this model. Check the account's settings.")
         except anthropic.RateLimitError:

@@ -169,7 +169,7 @@ st.html(STYLE)
 
 if not settings.provider:
     st.title("One thing before we talk")
-    st.write("The guide needs an OpenRouter key. Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`, "
+    st.write("The guide needs an OpenRouter key. Copy `.env.example` to `.env`, "
              "put your key in it, then restart the app.")
     st.link_button("Get an OpenRouter key", "https://openrouter.ai/settings/keys")
     st.stop()
