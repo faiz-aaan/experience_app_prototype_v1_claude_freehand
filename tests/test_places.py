@@ -238,3 +238,11 @@ def test_a_demo_key_works_without_photos(places, monkeypatch):
     monkeypatch.setattr(requests, "post", lambda *a, **k: Reply(False))
     places.google_basic = False
     assert places.find("asha", "burgers")["places"] and "403" in places.google_problem
+
+
+def test_a_google_result_counts_even_if_its_name_does_not_say_so(places, monkeypatch):
+    found = places._register({**{k: v for k, v in places.all[0].items() if k != "id"}, "key": "sharmas|t nagar", "name": "Sharma's Kitchen", "cuisines": ["north indian"],
+                              "known_for": "", "veg": "yes", "at": [13.04, 80.23], "curated": False})
+    monkeypatch.setattr(places, "google", lambda *a: [found])
+    places.google_key = "k"
+    assert "Sharma's Kitchen" in names(places.find("asha", "punjabi", near="T Nagar"))

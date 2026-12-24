@@ -330,7 +330,7 @@ class Places:
         origin = at or self.city["center"]
         reach = max_km or (6 if at else 40)
 
-        pool = list(self.all)
+        pool, ids = list(self.all), set()
         if self.google_key and self.memory.count_use("google search", GOOGLE_MONTHLY):
             try:
                 found = self.google(query, origin, reach, veg)
@@ -346,6 +346,9 @@ class Places:
             if not self._allowed(p, taste, max_price_each):
                 continue
             match, direct = self._match(p, wanted)
+            if wanted and id(p) in ids and not direct:
+                # Google searches menus and reviews too, so trust it even if the name doesn't say so.
+                match, direct = 0.8, True
             if wanted and not match:
                 continue
             distance = km(origin, p["at"])
