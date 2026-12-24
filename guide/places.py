@@ -14,16 +14,19 @@ import math
 import random
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 
 import requests
 
 from .memory import Memory, ago, norm
+from .styles import STYLES
 
 log = logging.getLogger(__name__)
 
-OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
+OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter",
+            "https://maps.vk.com/osm/tools/overpass/api/interpreter")
 RETRY_AFTER = (120, 600, 1800)  # seconds
 GOOGLE = "https://places.googleapis.com/v1/places:searchText"
 LEVEL_PRICE = {"low": 200, "mid": 500, "high": 1500}  # rupees each, used only to rank and filter
@@ -31,7 +34,20 @@ GOOGLE_LEVEL = {"PRICE_LEVEL_INEXPENSIVE": "low", "PRICE_LEVEL_MODERATE": "mid",
                 "PRICE_LEVEL_EXPENSIVE": "high", "PRICE_LEVEL_VERY_EXPENSIVE": "high"}
 VEG_DIETS = ("veg", "jain")
 STOP = {"a", "an", "and", "the", "for", "in", "of", "or", "food", "place", "places", "restaurant",
-        "restaurants", "good", "best", "some", "something", "with", "near", "me", "eat", "to"}
+        "restaurants", "good", "best", "some", "something", "with", "near", "me", "eat", "to", "non", "try", "want",
+        "different", "new", "any", "other", "more", "options", "cuisine", "cuisines", "style", "spot", "spots", "only",
+        "dish", "dishes", "meal", "meals", "dinner", "lunch", "nearby"}
+EVERYWHERE = {"anywhere", "everywhere", "whole city", "all over", "any", "city"}
+MEANS = {"spicy": ("chettinad", "andhra", "kongu", "korean", "thai")}
+# The nearest thing, for when there is too little of what they asked for.
+RELATED = {
+    "punjabi": ("north indian", "mughlai"),
+    "dhaba": ("punjabi", "north indian"), "tandoori": ("north indian", "kebab", "mughlai"), "burger": ("american",),
+    "burgers": ("american",), "pasta": ("italian",), "ramen": ("japanese", "korean"), "sushi": ("japanese",),
+    "shawarma": ("arabian", "middle eastern"), "lebanese": ("middle eastern", "arabian"), "noodles": ("chinese", "thai", "asian"),
+    "momo": ("tibetan",), "steak": ("continental", "barbecue"), "hyderabadi": ("andhra",), "vietnamese": ("thai", "asian"),
+}
+FEW = 3
 
 
 def km(a, b) -> float:
@@ -60,6 +76,7 @@ class Places:
         self.by_id: dict[str, dict] = {}
         self._lock = threading.Lock()
         self.osm_status = "loading"
+        self.osm_problems: list[str] = []
         self.starter = [self._starter(p) for p in self.city["places"]]
         self.all: list[dict] = []
         self._install(self.starter)
@@ -114,6 +131,7 @@ class Places:
         box = ",".join(map(str, self.city["bbox"]))
         query = (f'[out:json][timeout:90];(nwr["amenity"~"^(restaurant|fast_food|cafe|ice_cream|food_court)$"]'
                  f'["name"]({box});nwr["shop"~"^(bakery|confectionery|pastry)$"]["name"]({box}););out center tags;')
+        self.osm_problems = []
         for server in OVERPASS:
             try:
                 r = requests.post(server, data={"data": query}, timeout=120,
@@ -122,9 +140,9 @@ class Places:
                 reply = json.loads(r.text)
                 if reply.get("elements") and "remark" not in reply:  # a remark means it was cut short
                     return r.text
-                log.info("%s sent an incomplete answer", server)
+                self.osm_problems.append(f"{server} sent an incomplete answer: {reply.get('remark', 'no places')}")
             except (requests.RequestException, ValueError) as e:
-                log.info("%s failed: %s", server, e)
+                self.osm_problems.append(f"{server} failed: {e}")
         log.warning("The wider city map isn't available right now. The app works with its starter list of places "
                     "and will try again by itself.")
         return None
@@ -178,6 +196,8 @@ class Places:
     def locate(self, text: str | None, here=None) -> tuple[list[float] | None, str | None]:
         """Turn "me", an area or a known place into a point. Returns (point, label)."""
         wanted = norm(text or "")
+        if wanted in EVERYWHERE or wanted == norm(self.city["city"]):
+            return None, None
         if wanted in ("", "me", "here", "my location", "nearby"):
             return (list(here), "where they are") if here else (None, None)
         names = {norm(a): a for a in self.areas}
@@ -198,7 +218,7 @@ class Places:
     def google(self, query: str, at, max_km: float, veg: bool) -> list[dict]:
         fields = ("id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,"
                   "servesVegetarianFood,currentOpeningHours.openNow,currentOpeningHours.weekdayDescriptions,"
-                  "editorialSummary,googleMapsUri,businessStatus")
+                  "editorialSummary,googleMapsUri,businessStatus,photos.name,photos.authorAttributions")
         body = {
             "textQuery": f"{'vegetarian ' if veg else ''}{query or 'restaurant'} in {self.city['city']}",
             "pageSize": 20,
@@ -226,7 +246,7 @@ class Places:
                 "address": g.get("formattedAddress", ""),
                 "hours": "; ".join(hours.get("weekdayDescriptions", [])) or None, "open_now": hours.get("openNow"),
                 "rating": g.get("rating"), "ratings": g.get("userRatingCount"), "url": g.get("googleMapsUri"),
-                "source": "Google", "curated": False,
+                "photo": next(iter(g.get("photos", [])), None), "source": "Google", "curated": False,
             }
             with self._lock:
                 old = next((p for p in self.by_id.values() if p["key"] == fresh["key"]), None)
@@ -238,26 +258,64 @@ class Places:
                     out.append(self._register(fresh))
         return out
 
+    def add_photos(self, places: list[dict]) -> None:
+        """Turn Google's photo names into addresses the page can load. The key stays on this side."""
+        def load(p):
+            try:
+                r = requests.get(f"https://places.googleapis.com/v1/{p['photo']['name']}/media", timeout=5,
+                                 headers={"X-Goog-Api-Key": self.google_key},
+                                 params={"maxWidthPx": 640, "skipHttpRedirect": "true"})
+                r.raise_for_status()
+                credit = next(iter(p["photo"].get("authorAttributions", [])), {})
+                p["image"], p["photo_by"] = r.json()["photoUri"], credit.get("displayName", "")
+            except (requests.RequestException, ValueError, KeyError) as e:
+                log.warning("A photo didn't load: %s", type(e).__name__)
+
+        wanted = [p for p in places if p.get("photo") and not p.get("image")]
+        if wanted and self.google_key:
+            with ThreadPoolExecutor(8) as pool:
+                list(pool.map(load, wanted))
+
     # Searching
-    def find(self, person: str, query: str = "", near: str | None = None, here=None, max_km: float | None = None,
-             vegetarian: bool = False, max_price_each: float | None = None, include_visited: bool = False,
-             limit: int = 6) -> dict:
+    def _taste(self, person: str, vegetarian: bool, non_vegetarian: bool) -> dict:
+        """What this person's memory rules in and out."""
         facts = self.memory.facts(person)
-        veg = vegetarian or any(is_veg_diet(f["value"]) for f in facts if f["kind"] == "diet")
-        dislikes = {norm(f["value"]) for f in facts if f["kind"] == "dislike"}
-        likes = {w for f in facts if f["kind"] == "like" for w in words(f["value"])}
-        visits = [v for v in self.memory.visits(person) if v["status"] == "visited"]
-        been = {v["place_key"]: v for v in visits}
-        been_names = {norm(v["name"]) for v in visits}  # another branch of the same place isn't new
-        tried = {c for v in visits for c in v["cuisines"].split(",") if c}
+        visits = self.memory.visits(person)
+        been = [v for v in visits if v["status"] == "visited"]
+        no = [v for v in visits if v["status"] == "turned down"]
+        return {
+            "veg": vegetarian or any(is_veg_diet(f["value"]) for f in facts if f["kind"] == "diet"),
+            "non_veg": non_vegetarian,
+            "dislikes": {norm(f["value"]) for f in facts if f["kind"] == "dislike"},
+            "likes": {w for f in facts if f["kind"] == "like" for w in words(f["value"])},
+            "tried": {c for v in been for c in v["cuisines"].split(",") if c},
+            "been": {v["place_key"]: v for v in been},
+            "been_names": {norm(v["name"]) for v in been},  # another branch of the same place isn't new
+            "no": {v["place_key"] for v in no},
+        }
+
+    @staticmethod
+    def _allowed(p: dict, taste: dict, max_price: float | None = None) -> bool:
+        if taste["veg"] and p["veg"] == "no" or taste["non_veg"] and p["veg"] == "only":
+            return False
+        price = p["price_each"] or LEVEL_PRICE.get(p["price_level"])
+        if max_price and price and price > max_price:
+            return False
+        return p["key"] not in taste["no"] and not any(norm(c) in taste["dislikes"] for c in p["cuisines"])
+
+    def find(self, person: str, query: str = "", near: str | None = None, here=None, max_km: float | None = None,
+             vegetarian: bool = False, non_vegetarian: bool = False, max_price_each: float | None = None,
+             include_visited: bool = False, limit: int = 8) -> dict:
+        if any(w in ("veg", "vegetarian") for w in norm(query).split()):
+            vegetarian, non_vegetarian = vegetarian or is_veg_diet(query), non_vegetarian or not is_veg_diet(query)
+        taste = self._taste(person, vegetarian, non_vegetarian)
+        veg, been = taste["veg"], taste["been"]
         suggested = self.memory.recently_suggested(person)
 
         at, label = self.locate(near, here)
-        unknown_area = bool(near) and at is None
+        unknown_area = bool(near) and at is None and norm(near) not in EVERYWHERE | {norm(self.city["city"])}
         origin = at or self.city["center"]
         reach = max_km or (6 if at else 40)
-        wanted = [w for w in words(query) if w not in ("veg", "vegetarian", "pure")]
-        veg = veg or (len(wanted) < len(words(query)) and is_veg_diet(query))
 
         pool = list(self.all)
         if self.google_key:
@@ -267,67 +325,119 @@ class Places:
                 pool = found + [p for p in pool if id(p) not in ids]
             except requests.RequestException as e:
                 log.warning("Google Places search failed: %s", type(e).__name__)
+        wanted = self._wanted(query, pool)
 
         rng = random.Random(f"{person}{date.today()}{query}")
         hidden, scored = [], []
         for p in pool:
-            distance = km(origin, p["at"])
-            if distance > reach:
+            if not self._allowed(p, taste, max_price_each):
                 continue
-            if veg and p["veg"] == "no":
-                continue
-            price = p["price_each"] or LEVEL_PRICE.get(p["price_level"])
-            if max_price_each and price and price > max_price_each:
-                continue
-            if any(norm(c) in dislikes for c in p["cuisines"]):
-                continue
-            match = self._match(p, wanted)
+            match, direct = self._match(p, wanted)
             if wanted and not match:
                 continue
-            if not include_visited and (p["key"] in been or norm(p["name"]) in been_names):
-                hidden.append(p["name"])
+            distance = km(origin, p["at"])
+            if not include_visited and (p["key"] in been or norm(p["name"]) in taste["been_names"]):
+                if distance <= reach:
+                    hidden.append(p["name"])
                 continue
-            score = match * 3 + rng.random()
+            score = match * 3 + rng.random() - (0 if direct else 4)
             score += 1.5 if p["curated"] else 0
             score += (p.get("rating") or 0) / 2.5
             score += 0.5 if p["cuisines"] else -1
             score -= distance / (4 if at else 40)
             score -= 2.5 if p["key"] in suggested else 0
             score -= 0.8 if veg and p["veg"] == "unknown" else 0
-            score -= 0.3 if max_price_each and not price else 0
-            familiar = any(c in tried or set(words(c)) & likes for c in p["cuisines"])
-            scored.append((score, familiar, distance, p))
+            score -= 0.3 if max_price_each and not (p["price_each"] or p["price_level"]) else 0
+            familiar = any(c in taste["tried"] or set(words(c)) & taste["likes"] for c in p["cuisines"])
+            scored.append((score, familiar, distance, p, direct))
+        if sum(s[4] for s in scored) >= FEW:
+            scored = [s for s in scored if s[4]]
         scored.sort(key=lambda s: -s[0])
+        inside = [s for s in scored if s[2] <= reach]
+        # Better to offer something further away, and say so, than next to nothing.
+        widened = len(inside) < FEW and len(scored) > len(inside)
+        if not widened:
+            scored = inside
 
         # Without this, someone who likes dosa would only ever be shown dosa.
         close = [s for s in scored if s[1]]
         fresh = [s for s in scored if not s[1]]
         n_fresh = min(len(fresh), max(limit // 2, limit - len(close)))
         chosen = sorted(close[: limit - n_fresh] + fresh[:n_fresh], key=lambda s: -s[0])
-        knows_taste = bool(tried or likes)
+        knows_taste = bool(taste["tried"] or taste["likes"])
+        direct = sum(s[4] for s in scored)
+        few = direct < FEW
         return {
             "searched_around": label or f"all of {self.city['city']}",
             **({"area_not_recognised": near} if unknown_area else {}),
+            **({"widened": f"Only {len(inside)} within {reach:g} km, so this covers the whole city. Say it's further."} if widened else {}),
             "distance_is": "straight line" if at else "not given, because no starting point is known",
             "places": [self.describe(p, d if at else None, been, suggested,
                                      ("close to their taste" if f else "new for them") if knows_taste else None, price_cap=max_price_each)
-                       for _, f, d, p in chosen],
+                       for _, f, d, p, _ in chosen],
             "total_matches": len(scored),
+            **({"only_similar": f"{len(scored) - direct} of these aren't really that, just the nearest thing."} if direct < len(scored) else {}),
             "left_out_because_visited": hidden[:10],
-            **({} if scored else {"hint": "Nothing fits. Try a wider area, a broader food word, or an empty query."}),
+            **({"hint": f"{'Little' if direct else 'Nothing'} fits. Be honest about that in a few words, then use "
+                        "offer_styles so they can pick a direction."} if few else {}),
         }
 
+    def styles(self, person: str, near: str | None = None, here=None, max_km: float | None = None,
+               vegetarian: bool = False, non_vegetarian: bool = False, limit: int = 9) -> list[dict]:
+        """Kinds of food that have enough places for this person to choose from, the least tried first."""
+        taste = self._taste(person, vegetarian, non_vegetarian)
+        at, _ = self.locate(near, here)
+        pool = [p for p in self.all if self._allowed(p, taste) and p["key"] not in taste["been"]
+                and (not (at and max_km) or km(at, p["at"]) <= max_km)]
+        out = []
+        for s in STYLES:
+            count = sum(any(c in s.cuisines for c in p["cuisines"]) for p in pool)
+            if count >= FEW:
+                known = any(c in taste["tried"] or set(words(c)) & taste["likes"] for c in s.cuisines)
+                out.append({"label": s.label, "art": s.art, "count": count, "known": known})
+        if len(out) > limit:  # keep a couple of familiar ones, and vary the rest from day to day
+            random.Random(f"{person}{date.today()}").shuffle(out)
+            known = [s for s in out if s["known"]][:2]
+            out = (known + [s for s in out if s not in known])[:limit]
+        return out
+
     @staticmethod
-    def _match(p: dict, wanted: list[str]) -> float:
+    def _wanted(query: str, pool: list[dict]) -> list[str]:
+        """Split a request into words, keeping cuisines such as "north indian" whole."""
+        text = f" {norm(query)} "
+        for s in STYLES:  # picked from the style cards
+            if f" {norm(s.label)} " in text:
+                text = text.replace(f" {norm(s.label)} ", f" |{'|'.join(s.cuisines)}| ")
+        phrases = [w for w in text.split("|")[1:-1] if w.strip()]
+        text = " ".join(t for i, t in enumerate(text.split("|")) if t.strip() not in phrases)
+        for c in sorted({c for p in pool for c in p["cuisines"] if " " in c}, key=len, reverse=True):
+            if f" {c} " in f" {text} ":
+                phrases.append(c)
+                text = f" {text} ".replace(f" {c} ", " ")
+        return phrases + [w for w in words(text) if w not in ("veg", "vegetarian", "pure", "nonveg")]
+
+    @staticmethod
+    def _match(p: dict, wanted: list[str]) -> tuple[float, bool]:
+        """How well a place fits the words, and whether it really is that or only the nearest thing."""
         if not wanted:
-            return 0
+            return 0, True
         strong = set(words(" ".join([p["name"], *p["cuisines"]])))
         weak = set(words(p["known_for"]))
 
         def hit(w, bag):
             return any(w == b or (len(w) > 3 and (b.startswith(w) or (len(b) > 3 and w.startswith(b)))) for b in bag)
 
-        return sum(1 if hit(w, strong) else 0.8 if hit(w, weak) else 0 for w in wanted) / len(wanted) ** 0.5
+        def worth(w):
+            if w in p["cuisines"] or (" " not in w and hit(w, strong)):
+                return 1
+            if any(c in p["cuisines"] for c in MEANS.get(w, ())) or (" " not in w and hit(w, weak)):
+                return 0.8
+            return 0
+
+        found = sum(map(worth, wanted))
+        if not found:
+            return 0.4 if any(c in p["cuisines"] for w in wanted for c in RELATED.get(w, ())) else 0, False
+        return found / len(wanted) ** 0.5, True
 
     @staticmethod
     def describe(p: dict, distance, been: dict, suggested: dict, taste: str | None, price_cap=None) -> dict:

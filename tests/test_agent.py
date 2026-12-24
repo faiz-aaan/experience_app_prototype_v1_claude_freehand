@@ -146,3 +146,41 @@ def test_the_download_tells_the_whole_story(claude, guide, ask):
     assert guide.settings.api_key not in text
     guide.memory.forget_everything("asha")
     assert "dosa" not in report(guide.memory, "asha", guide.settings, guide.places).lower()
+
+
+def test_a_search_fills_the_list_and_marks_the_pick(claude, guide, ask):
+    claude.script = [[FIND], lambda b: [f"I'd go to {tool_results({'body': b})[0]['places'][3]['name']}."]]
+    ask("breakfast?")
+    items = guide.screen["items"]
+    assert guide.screen["kind"] == "places" and len(items) >= 4
+    assert items[0]["pick"] and not any(i["pick"] for i in items[1:])
+
+
+def test_style_cards_lead_to_a_search_for_them(claude, guide, ask):
+    claude.script = [[("offer_styles", {"title": "What sounds good?"})], ["Tell me what looks good."], ["Sure."]]
+    ask("something different")
+    labels = [c["label"] for c in guide.screen["cards"]][:2]
+    assert guide.tap("styles", styles=["made up"]) is None
+    guide.tap("styles", styles=labels)
+    guide._thread.join(10)
+    assert ", ".join(labels) in claude.requests[-1]["body"]["messages"][-1]["content"]
+
+
+def test_an_empty_search_always_ends_in_style_cards(claude, guide, ask):
+    claude.script = [[("find_places", {"say_first": "Hm.", "query": "ethiopian"})], ["I don't know one."]]
+    ask("ethiopian?")
+    assert guide.screen["kind"] == "styles"
+
+
+def test_tapping_a_place_is_remembered(claude, memory, guide, ask):
+    claude.script = [[FIND], ["Here you go."], ["Okay."], ["Enjoy!"]]
+    ask("breakfast?")
+    first, second = (i["place"] for i in guide.screen["items"][:2])
+    guide.tap("no", place_id=first["id"])
+    guide._thread.join(10)
+    assert first not in [i["place"] for i in guide.screen["items"]]
+    guide.tap("going", place_id=second["id"])
+    guide._thread.join(10)
+    assert {(v["name"], v["status"]) for v in memory.visits("asha")} == {(first["name"], "turned down"), (second["name"], "planned")}
+    assert first["name"] not in [p["name"] for p in guide.places.find("asha", limit=200)["places"]]
+    assert guide.tap("going", place_id="p99999") is None

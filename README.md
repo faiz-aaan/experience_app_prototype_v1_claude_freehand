@@ -1,10 +1,11 @@
 # Food guide
 
-A friend who knows where to eat in Chennai. You talk, it talks back, and the screen stays empty until something is worth seeing.
+A friend who knows where to eat in Chennai. You talk, it talks back, and what it finds appears as a list with pictures for you to choose from.
 
 - It remembers what you eat, what you like and where you've been, and asks later how a place was.
 - It doesn't send you back to a place you've visited unless you ask.
 - When it suggests, it mixes something near your taste with something new.
+- When it can't suggest well, it shows style cards. Tap the kinds of food you fancy and it searches for those.
 
 ## Run it
 
@@ -40,9 +41,9 @@ Voice and maps are free. Your browser's maker may process your speech online.
 
 ## Where places come from
 
-1. A starter list of 74 places in `data/chennai.json`, gathered from public web pages. Their distances are measured from the neighbourhood, so they are approximate.
+1. A starter list of 159 places in `data/chennai.json`, gathered from public web pages. Their distances are measured from the neighbourhood, so they are approximate.
 2. OpenStreetMap, downloaded once and refreshed every 30 days. It needs no key. Many entries have no opening hours.
-3. Google Places, only if you add `GOOGLE_PLACES_API_KEY`. It adds ratings and live opening hours. To get a key, create a project in the [Google Cloud console](https://console.cloud.google.com/), turn on billing, enable **Places API (New)** and create an API key restricted to that API. Google lists [free monthly usage for India](https://developers.google.com/maps/billing-and-pricing/india).
+3. Google Places, only if you add `GOOGLE_PLACES_API_KEY`. It adds photos, ratings, live opening hours and many more places. Without it, the list shows drawings of the food. To get a key, create a project in the [Google Cloud console](https://console.cloud.google.com/), turn on billing, enable **Places API (New)** and create an API key restricted to that API. Google lists [free monthly usage for India](https://developers.google.com/maps/billing-and-pricing/india).
 
 ## How it fits together
 
@@ -51,6 +52,8 @@ Voice and maps are free. Your browser's maker may process your speech online.
 | `app.py` | The page: the orb, what the guide shows, and the **You** menu |
 | `style.css` | How the page looks |
 | `guide/voice/` | The moving shape, and listening and speaking in the browser |
+| `guide/screen/` | The list, style cards, routes and notes |
+| `guide/styles.py` | The kinds of food on the style cards |
 | `guide/agent.py` | The conversation with Claude and the tools it can use |
 | `guide/prompt.py` | The guide's character and rules |
 | `guide/places.py` | Finds places and applies the firm rules: visited, diet, budget, distance, something new |

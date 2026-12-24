@@ -164,6 +164,8 @@ class Memory:
         if plans:
             out.append("Places they said they'd go to, and you haven't heard back:")
             out += [f"- {v['name']}, {v['area']} ({ago(v['at'])})" for v in plans[:5]]
+        if no := [v for v in visits if v["status"] == "turned down"]:
+            out.append("Places they turned down: " + ", ".join(v["name"] for v in no[:15]))
         if been:
             out.append("Places they've been to:")
             for v in been[:40]:

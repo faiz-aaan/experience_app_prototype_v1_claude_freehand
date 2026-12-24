@@ -12,3 +12,6 @@ gatherUsageStats = false
 
 [client]
 toolbarMode = "minimal"
+
+[server]
+enableStaticServing = true  # for the pictures in static/

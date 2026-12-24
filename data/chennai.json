@@ -26,7 +26,15 @@
   "thyagaraya nagar": "T Nagar",
   "chennai central": "Park Town",
   "airport": "Pallavaram",
-  "kandanchavadi": "Perungudi"
+  "kandanchavadi": "Perungudi",
+  "abiramapuram": "Alwarpet",
+  "abhiramapuram": "Alwarpet",
+  "navallur": "Navalur",
+  "phoenix": "Velachery",
+  "phoenix marketcity": "Velachery",
+  "phoenix market city": "Velachery",
+  "mogappair west": "Mogappair",
+  "khader nawaz khan road": "Nungambakkam"
  },
  "areas": {
   "Adyar": [
@@ -252,6 +260,26 @@
   "Ambattur": [
    13.1143,
    80.1548
+  ],
+  "Mogappair": [
+   13.0837,
+   80.175
+  ],
+  "Gopalapuram": [
+   13.0495,
+   80.2575
+  ],
+  "Alandur": [
+   12.9975,
+   80.2006
+  ],
+  "Semmancheri": [
+   12.8716,
+   80.2261
+  ],
+  "Akkarai": [
+   12.8953,
+   80.2486
   ]
  },
  "note": "Starter list gathered from public web pages in December 2026. Coordinates are neighbourhood centres, so distances are approximate.",
@@ -1369,6 +1397,1223 @@
    "price_each": 600,
    "address": "391/1 OMR, Kandanchavadi",
    "source": "roofandfloor.com"
+  },
+  {
+   "name": "Double Roti",
+   "area": "Alwarpet",
+   "cuisines": [
+    "burgers",
+    "american",
+    "continental"
+   ],
+   "known_for": "Thick patties in buttery buns, double smashed burger, fried chicken burger",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 800,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "BurgerMan",
+   "area": "Thousand Lights",
+   "cuisines": [
+    "burgers",
+    "american"
+   ],
+   "known_for": "Chicken smash burger, Boom veg burger, house sauces",
+   "veg": "yes",
+   "price_level": "low",
+   "price_each": 300,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "BurgerMan",
+   "area": "Besant Nagar",
+   "cuisines": [
+    "burgers",
+    "american"
+   ],
+   "known_for": "Cheese burgers, with veg and non-veg patties",
+   "veg": "yes",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Outta Space Burgers",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "burgers",
+    "american"
+   ],
+   "known_for": "Nashville fried chicken burger, prawn and crab burger, mushroom cheese burger",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": 350,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "1950s Burger Town",
+   "area": "Mogappair",
+   "cuisines": [
+    "burgers",
+    "american"
+   ],
+   "known_for": "Diner-style burgers, shakes, waffles and loaded fries",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 350,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "The High Joint",
+   "area": "Navalur",
+   "cuisines": [
+    "burgers",
+    "american"
+   ],
+   "known_for": "Smashed beef burgers and fried chicken burgers",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": 250,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Cheesy Juicy Burgers",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "burgers",
+    "american"
+   ],
+   "known_for": "Crispy chicken burger, crispy paneer burger, veg double decker",
+   "veg": "yes",
+   "price_level": "low",
+   "price_each": 250,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Eatalica",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "burgers",
+    "american",
+    "italian"
+   ],
+   "known_for": "Loaded burgers and comfort food",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Le Smash Burgers",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "burgers",
+    "american"
+   ],
+   "known_for": "Classic smash beef burgers off a flat-top grill",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "SOUL By Dair",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "burgers",
+    "american",
+    "italian"
+   ],
+   "known_for": "Nashville hot fried chicken burger, open late",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 200,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Hard Rock Cafe",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "american",
+    "burgers",
+    "north indian",
+    "bar"
+   ],
+   "known_for": "Live bands, rock decor, barbecue bacon chicken burger",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": 1000,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Goldman's Steakhouse",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "steak",
+    "continental"
+   ],
+   "known_for": "Tomahawk steak and sriracha wings",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 650,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "The Farm",
+   "area": "Semmancheri",
+   "cuisines": [
+    "continental",
+    "healthy"
+   ],
+   "known_for": "Farm-to-table food on a working dairy farm",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": 1350,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Chili's American Grill & Bar",
+   "area": "Velachery",
+   "cuisines": [
+    "american",
+    "burgers",
+    "mexican",
+    "barbecue"
+   ],
+   "known_for": "Baby back ribs, craft burgers, Tex-Mex",
+   "veg": "yes",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "dtnext.in"
+  },
+  {
+   "name": "Icarus Punjabi Dhaba",
+   "area": "Egmore",
+   "cuisines": [
+    "punjabi",
+    "north indian"
+   ],
+   "known_for": "Jalandhar-style rara chicken, dal tadka, rajma chawal, kheer",
+   "veg": "yes",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Lucky da Punjabi Dhaba",
+   "area": "Perungudi",
+   "cuisines": [
+    "punjabi",
+    "north indian"
+   ],
+   "known_for": "Rich chicken Patiala and kulhad lassi",
+   "veg": "unknown",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Babal da Punjabi Dhaba",
+   "area": "Egmore",
+   "cuisines": [
+    "punjabi",
+    "north indian"
+   ],
+   "known_for": "Butter chicken, dal makhani, Amritsari kulcha, rabri",
+   "veg": "yes",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "The New Punjab Club",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "punjabi",
+    "north indian",
+    "kebab"
+   ],
+   "known_for": "Ajwaini fish tikka, Murgh ke Sholay, frontier-style grills",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": 799,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Punjab Grill",
+   "area": "Velachery",
+   "cuisines": [
+    "punjabi",
+    "north indian"
+   ],
+   "known_for": "Butter chicken and mutton dum biryani",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": 1100,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Sher E Punjab",
+   "area": "Perungudi",
+   "cuisines": [
+    "punjabi",
+    "north indian"
+   ],
+   "known_for": "Butter chicken, paneer butter masala, sweet lassi",
+   "veg": "yes",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Delhi Dhaba",
+   "area": "Akkarai",
+   "cuisines": [
+    "punjabi",
+    "north indian",
+    "kebab"
+   ],
+   "known_for": "Butter chicken, tandoori fish and kebab platter, roti baskets",
+   "veg": "unknown",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "The Great Kabab Factory",
+   "area": "Egmore",
+   "cuisines": [
+    "north indian",
+    "kebab",
+    "mughlai"
+   ],
+   "known_for": "Galouti kebab, Banjara gosht",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": 1500,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Cream Centre",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "north indian",
+    "punjabi"
+   ],
+   "known_for": "Channa bhatura, malai kofta, tandoori mushroom",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": 550,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "J. Hind",
+   "area": "T Nagar",
+   "cuisines": [
+    "north indian",
+    "fine dining"
+   ],
+   "known_for": "Modern Indian plates, tandoori seafood kebabs",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": 1250,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Copper Chimney",
+   "area": "Gopalapuram",
+   "cuisines": [
+    "north indian",
+    "mughlai",
+    "biryani"
+   ],
+   "known_for": "Dum gosht biryani, kebabs",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": 800,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Bombay Brasserie",
+   "area": "Adyar",
+   "cuisines": [
+    "north indian"
+   ],
+   "known_for": "Modern Indian, Lucknowi paneer, salli chicken",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": 900,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Bombay Halwa House",
+   "area": "T Nagar",
+   "cuisines": [
+    "north indian",
+    "chinese",
+    "sweets"
+   ],
+   "known_for": "Tawa pulao, paneer tikka and halwa",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 350,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Erode Amman Mess",
+   "area": "Thiruvanmiyur",
+   "cuisines": [
+    "kongu",
+    "south indian"
+   ],
+   "known_for": "Spicy Erode-style mutton nalli fry, Japan chicken",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 350,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Manjal",
+   "area": "Alwarpet",
+   "cuisines": [
+    "chettinad",
+    "south indian"
+   ],
+   "known_for": "Mutton chukka, Chettinad dry fry, non-veg thali",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 400,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "New Andhra Meals Hotel",
+   "area": "T Nagar",
+   "cuisines": [
+    "andhra",
+    "south indian"
+   ],
+   "known_for": "Unlimited Andhra meals and gongura chicken",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 350,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "New Pattukottai Kamatchi Mess",
+   "area": "T Nagar",
+   "cuisines": [
+    "south indian",
+    "chettinad"
+   ],
+   "known_for": "Wood-fired cooking and seven meat gravies on a banana leaf",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": 250,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Cholan Mess",
+   "area": "Kodambakkam",
+   "cuisines": [
+    "south indian"
+   ],
+   "known_for": "Chicken oon soru and southern Tamil Nadu cooking",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 350,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Valaiyapattiyar Non-Veg Mess",
+   "area": "Triplicane",
+   "cuisines": [
+    "kongu",
+    "south indian"
+   ],
+   "known_for": "Hearty Kongu cooking in generous portions",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": 150,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Madurai Kumar Mess",
+   "area": "Ashok Nagar",
+   "cuisines": [
+    "chettinad",
+    "south indian",
+    "seafood"
+   ],
+   "known_for": "Mutton kola, fish curry meals, crab rasam",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": 250,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Amma Restaurant",
+   "area": "T Nagar",
+   "cuisines": [
+    "chettinad",
+    "south indian"
+   ],
+   "known_for": "Pepper chicken and mutton bone soup",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 350,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Kaaraikudi",
+   "area": "Mylapore",
+   "cuisines": [
+    "chettinad",
+    "south indian",
+    "biryani"
+   ],
+   "known_for": "Chettinad chicken 65 and bucket biryani",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 475,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Savya Rasa",
+   "area": "Kotturpuram",
+   "cuisines": [
+    "south indian",
+    "chettinad",
+    "fine dining"
+   ],
+   "known_for": "Dishes from seven southern regions",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": 900,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Ambur Star Biryani",
+   "area": "Vadapalani",
+   "cuisines": [
+    "biryani"
+   ],
+   "known_for": "Ambur-style bucket biryani",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": 275,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Samco",
+   "area": "Alwarpet",
+   "cuisines": [
+    "biryani",
+    "chinese"
+   ],
+   "known_for": "Chicken 65 biryani",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "SSS Hyderabad Biryani",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "biryani",
+    "andhra"
+   ],
+   "known_for": "Hyderabadi chicken biryani",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": 200,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Charminar Biryani Centre",
+   "area": "Royapettah",
+   "cuisines": [
+    "biryani"
+   ],
+   "known_for": "Budget mutton and chicken biryani from large cauldrons",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": 150,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Yaa Mohaideen",
+   "area": "Pallavaram",
+   "cuisines": [
+    "biryani"
+   ],
+   "known_for": "Mutton biryani sold by the kilo",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 350,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Old Mirchi Biryani",
+   "area": "Velachery",
+   "cuisines": [
+    "biryani",
+    "andhra"
+   ],
+   "known_for": "Hyderabadi chicken biryani",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "National Durbar Restaurant",
+   "area": "Park Town",
+   "cuisines": [
+    "biryani",
+    "mughlai"
+   ],
+   "known_for": "Mutton biryani, mutton paya, Irani chai",
+   "veg": "no",
+   "price_level": "low",
+   "price_each": 200,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Ente Keralam",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "kerala",
+    "seafood",
+    "biryani"
+   ],
+   "known_for": "Thalassery biryani and Syrian beef fry",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 475,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Soroco",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "cafe",
+    "coffee"
+   ],
+   "known_for": "Artisanal coffee in a quiet space",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 650,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Ciclo Cafe",
+   "area": "Kotturpuram",
+   "cuisines": [
+    "cafe",
+    "continental"
+   ],
+   "known_for": "Bicycle-themed cafe with pizza, burgers and hot chocolate",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": 750,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Sandy's Chocolate Laboratory",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "cafe",
+    "dessert"
+   ],
+   "known_for": "Hot chocolate and brownie fudge sundae",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "The Old Potion House",
+   "area": "Adyar",
+   "cuisines": [
+    "cafe"
+   ],
+   "known_for": "Wizard-themed cafe with potion-style drinks",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 450,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Kipling Cafe",
+   "area": "Akkarai",
+   "cuisines": [
+    "cafe",
+    "continental",
+    "thai"
+   ],
+   "known_for": "Hut-style cabanas and a rooftop with sea views",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 800,
+   "address": "",
+   "source": "eazydiner.com"
+  },
+  {
+   "name": "Kosmo Cafe",
+   "area": "Alwarpet",
+   "cuisines": [
+    "cafe",
+    "continental",
+    "dessert"
+   ],
+   "known_for": "Honey nuggets and Nutella sandwich",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 200,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Aarzoo",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "cafe",
+    "italian",
+    "dessert"
+   ],
+   "known_for": "Pure veg cafe with falooda and cheesecake",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": 750,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "The Lab",
+   "area": "Royapettah",
+   "cuisines": [
+    "dessert",
+    "cafe",
+    "bakery"
+   ],
+   "known_for": "Cinnamon roll and molten chocolate cake",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 450,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Les Amis",
+   "area": "Alwarpet",
+   "cuisines": [
+    "dessert",
+    "bakery"
+   ],
+   "known_for": "Caramel tart and sea salt brownie",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 250,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Batter",
+   "area": "Alwarpet",
+   "cuisines": [
+    "dessert",
+    "ice cream"
+   ],
+   "known_for": "Brownie batter ice cream and sorbets",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 100,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Havmor Havfunn Ice Cream",
+   "area": "Alwarpet",
+   "cuisines": [
+    "dessert",
+    "ice cream"
+   ],
+   "known_for": "Mango twist and Ferrero ice creams",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 250,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Cream Story",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "dessert",
+    "ice cream"
+   ],
+   "known_for": "Tender coconut rolled ice cream",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 100,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "The Belgian Waffle",
+   "area": "Velachery",
+   "cuisines": [
+    "dessert"
+   ],
+   "known_for": "Waffles, pancakes and churros",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 150,
+   "address": "",
+   "source": "district.in"
+  },
+  {
+   "name": "Wild Garden at Amethyst",
+   "area": "Royapettah",
+   "cuisines": [
+    "cafe",
+    "continental",
+    "italian",
+    "thai"
+   ],
+   "known_for": "Garden cafe with carrot cake and pizza",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 650,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Glow Cafe",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "cafe",
+    "asian"
+   ],
+   "known_for": "Peri peri fries and Thai cold coffee",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 750,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Van Dough",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "pizza",
+    "italian",
+    "cafe",
+    "bakery"
+   ],
+   "known_for": "Ghee roast pizza and Parisian pastries inside Alliance Francaise",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 400,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "Amora",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "italian",
+    "pizza"
+   ],
+   "known_for": "Pizzas and pastas with outdoor seating",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 450,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "Madras Crust",
+   "area": "Alwarpet",
+   "cuisines": [
+    "pizza",
+    "italian"
+   ],
+   "known_for": "Neapolitan-style pizza from firewood ovens",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": 400,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "Toscano",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "italian",
+    "pizza"
+   ],
+   "known_for": "Pizzas, garlic bread and a long wine list",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 700,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Basil with a Twist",
+   "area": "T Nagar",
+   "cuisines": [
+    "italian",
+    "continental",
+    "fine dining"
+   ],
+   "known_for": "European cooking, three-cheese risotto",
+   "veg": "unknown",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "dtnext.in"
+  },
+  {
+   "name": "Myeongga Premium Barbeque",
+   "area": "Alwarpet",
+   "cuisines": [
+    "korean",
+    "barbecue"
+   ],
+   "known_for": "Table-side grilling in private booths, bulgogi",
+   "veg": "no",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "Meet Us In The Middle",
+   "area": "Adyar",
+   "cuisines": [
+    "korean",
+    "cafe"
+   ],
+   "known_for": "Korean snacks, ramen and iced lattes",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 400,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "Nasi and Mee",
+   "area": "Velachery",
+   "cuisines": [
+    "malaysian",
+    "japanese",
+    "asian",
+    "sushi"
+   ],
+   "known_for": "Laksa, satay and a live sushi station",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 650,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "The Living Room Signature",
+   "area": "Adyar",
+   "cuisines": [
+    "asian",
+    "continental"
+   ],
+   "known_for": "Tom kha soup and chicken satay",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": 1250,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "Urban Spatula",
+   "area": "Anna Nagar",
+   "cuisines": [
+    "continental",
+    "asian"
+   ],
+   "known_for": "Comfort food, dragon chicken, chilli garlic noodles",
+   "veg": "unknown",
+   "price_level": "mid",
+   "price_each": 700,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "Salt",
+   "area": "Perungudi",
+   "cuisines": [
+    "indian",
+    "bar",
+    "barbecue"
+   ],
+   "known_for": "Alleppey fish curry and charcoal chicken tikka",
+   "veg": "yes",
+   "price_level": "mid",
+   "price_each": 450,
+   "address": "",
+   "source": "curlytales.com"
+  },
+  {
+   "name": "The Noodle Theory",
+   "area": "Kilpauk",
+   "cuisines": [
+    "asian",
+    "chinese"
+   ],
+   "known_for": "Dumplings and crispy chilli potatoes",
+   "veg": "yes",
+   "price_level": "low",
+   "price_each": 300,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Mezze",
+   "area": "Alwarpet",
+   "cuisines": [
+    "middle eastern",
+    "arabian"
+   ],
+   "known_for": "Lamb shawarma and mezze plates",
+   "veg": "unknown",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "dtnext.in"
+  },
+  {
+   "name": "22 Constanzaa",
+   "area": "Alwarpet",
+   "cuisines": [
+    "middle eastern",
+    "turkish",
+    "mediterranean"
+   ],
+   "known_for": "Shawarma, Iranian kebab, hummus, baklava",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": 850,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "The Kandyan",
+   "area": "Besant Nagar",
+   "cuisines": [
+    "sri lankan",
+    "seafood"
+   ],
+   "known_for": "Sri Lankan prawn sodhi",
+   "veg": "unknown",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "dtnext.in"
+  },
+  {
+   "name": "Liu's Waldorf",
+   "area": "Taramani",
+   "cuisines": [
+    "chinese"
+   ],
+   "known_for": "Chicken manchurian and old-school Chinese",
+   "veg": "unknown",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "dtnext.in"
+  },
+  {
+   "name": "Momo Sa-Khang",
+   "area": "Besant Nagar",
+   "cuisines": [
+    "tibetan",
+    "momos"
+   ],
+   "known_for": "Beef momos and chicken dhangthuk",
+   "veg": "yes",
+   "price_level": "low",
+   "price_each": 175,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "California Burrito",
+   "area": "Royapettah",
+   "cuisines": [
+    "mexican"
+   ],
+   "known_for": "Burritos and burrito salads",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 250,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Kai From The Sea",
+   "area": "Uthandi",
+   "cuisines": [
+    "seafood",
+    "asian",
+    "continental"
+   ],
+   "known_for": "Grilled fish and Goan fish curry",
+   "veg": "yes",
+   "price_level": "high",
+   "price_each": 1000,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Vasco's",
+   "area": "Guindy",
+   "cuisines": [
+    "buffet",
+    "continental",
+    "asian",
+    "north indian"
+   ],
+   "known_for": "Hotel buffet and Sunday brunch",
+   "veg": "unknown",
+   "price_level": "high",
+   "price_each": 2000,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Avartana",
+   "area": "Guindy",
+   "cuisines": [
+    "south indian",
+    "fine dining"
+   ],
+   "known_for": "Modern southern tasting menus of 7 to 13 courses",
+   "veg": "unknown",
+   "price_level": null,
+   "price_each": null,
+   "address": "",
+   "source": "zeezest.com"
+  },
+  {
+   "name": "A2B Adyar Ananda Bhavan",
+   "area": "Velachery",
+   "cuisines": [
+    "south indian",
+    "tiffin",
+    "sweets"
+   ],
+   "known_for": "Pongal, tiffin and kaju katli",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": 100,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Geetha Cafe",
+   "area": "T Nagar",
+   "cuisines": [
+    "south indian",
+    "tiffin",
+    "coffee"
+   ],
+   "known_for": "Cauliflower masala dosa and filter coffee",
+   "veg": "unknown",
+   "price_level": "low",
+   "price_each": 175,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Nithya Amritham",
+   "area": "Mylapore",
+   "cuisines": [
+    "south indian",
+    "tiffin",
+    "sweets"
+   ],
+   "known_for": "Dosas and Mysore pak",
+   "veg": "only",
+   "price_level": "low",
+   "price_each": 200,
+   "address": "",
+   "source": "lbb.in"
+  },
+  {
+   "name": "Thulsi Restaurant",
+   "area": "Nungambakkam",
+   "cuisines": [
+    "north indian",
+    "continental",
+    "chinese"
+   ],
+   "known_for": "Rooftop pizza and honey chilli lotus stem",
+   "veg": "only",
+   "price_level": "mid",
+   "price_each": 500,
+   "address": "",
+   "source": "lbb.in"
   }
  ]
 }

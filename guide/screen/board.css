@@ -1,0 +1,64 @@
+*{box-sizing:border-box;min-width:0}
+section{--ink:#151515;--soft:#5d5d57;--line:#15151520;color:var(--ink);font-family:var(--st-font),sans-serif;font-size:1rem;line-height:1.4;container-type:inline-size;transition:opacity .2s}
+section.arrive{animation:arrive .6s cubic-bezier(.2,.9,.25,1) both}
+section.busy{opacity:.45;pointer-events:none}
+h2{margin:0 0 16px;font-size:clamp(1.8rem,3vw,2.7rem);line-height:1.04;font-weight:600;letter-spacing:-.04em;text-wrap:balance}
+button,a{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+
+.list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.list>li{background:#fff;border-radius:24px;box-shadow:0 0 0 1px var(--line);transition:box-shadow .2s}
+.list>li:hover{box-shadow:0 0 0 1px #15151555}
+.list>li.open{box-shadow:0 0 0 2px var(--ink)}
+.row{display:flex;gap:18px;align-items:center;width:100%;padding:10px;border:0;background:none;text-align:start;border-radius:24px}
+.what{display:flex;flex-direction:column;gap:2px;flex:1}
+.name{font-size:1.28rem;line-height:1.15;font-weight:600;letter-spacing:-.025em}
+.name em{display:inline-block;margin-inline-end:4px;margin-inline-start:10px;padding:4px 10px;border-radius:99px;background:var(--ink);color:#fff;font-size:.8rem;line-height:1.1;font-style:normal;letter-spacing:0;vertical-align:.18em}
+.line{color:var(--soft);font-size:.95rem}
+.stars{color:var(--ink);font-weight:600}
+.why{margin-top:3px}
+
+.pic{flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;background:#ffe08a}
+.pic.small{width:132px;height:112px;border-radius:16px}
+.pic.large .art{height:92%}
+.pic.large{width:100%;height:clamp(84px,20cqw,136px)}
+.photo{width:100%;height:100%;object-fit:cover}
+.art{height:72%;width:auto;aspect-ratio:1;object-fit:contain;transition:transform .35s cubic-bezier(.2,1.6,.4,1)}
+.row:hover .art,.style:hover .art{transform:scale(1.1) rotate(-4deg)}
+[data-art=burger],[data-art=biryani],[data-art=tiffin],[data-art=chaat]{background:#ffd357}
+[data-art=chilli],[data-art=tandoor],[data-art=pizza],[data-art=taco]{background:#ffb199}
+[data-art=korean],[data-art=dessert],[data-art=sushi],[data-art=dinner],[data-art=steak]{background:#ffbdd3}
+[data-art=noodles],[data-art=momo],[data-art=wrap],[data-art=healthy]{background:#dcec7c}
+[data-art=seafood],[data-art=cafe]{background:#bfe4ee}
+.style .pic{background:none}
+
+.more{padding:4px 20px 20px 160px}
+.more[hidden]{display:none}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0 0 16px}
+dt{color:var(--soft)}dd{margin:0}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.main,.plain{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border-radius:99px;border:0;font-weight:600;text-decoration:none;white-space:nowrap}
+.main{background:var(--ink);color:#fff}.main:hover{background:#3a3a36}
+.main:disabled{background:#deded7;color:var(--soft);cursor:default}
+.plain{background:#fff;box-shadow:inset 0 0 0 1px #15151540}.plain:hover{box-shadow:inset 0 0 0 2px var(--ink)}
+.wide{margin-top:14px}
+.n{width:1.1em;text-align:center;font-size:2.2rem;font-weight:600;letter-spacing:-.05em}
+
+.styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(46cqw,190px),1fr));gap:10px}
+.style{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px 16px 16px;border:0;border-radius:24px;text-align:start;transition:transform .2s}
+.style:active{transform:scale(.98)}
+.label{margin-top:auto;font-size:1.12rem;line-height:1.12;font-weight:600;letter-spacing:-.02em}
+.count{font-size:.92rem}
+.style[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--ink)}
+.style[aria-pressed=true]::after{content:"✓";position:absolute;top:12px;right:12px;width:32px;height:32px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700}
+
+.note{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.note li{padding:16px 0;border-bottom:1px solid var(--line);font-size:clamp(1.25rem,1.9vw,1.6rem);line-height:1.25;font-weight:500;letter-spacing:-.02em}
+
+@container (max-width:560px){
+  .pic.small{width:92px;height:92px}.row{gap:14px;align-items:flex-start}.name{font-size:1.14rem}
+  .more{padding:4px 14px 16px}
+  .row>.plain{display:none}
+}
+@keyframes arrive{from{opacity:0;transform:translateY(24px)}}
+@media(prefers-reduced-motion:reduce){section.arrive{animation:none}.art{transition:none}}

@@ -16,6 +16,7 @@ from . import prompt
 from .config import Settings
 from .memory import KINDS, Memory, norm
 from .places import Places
+from .styles import LABELS
 
 log = logging.getLogger(__name__)
 
@@ -34,23 +35,38 @@ def _tool(name, description, properties, required):
 TOOLS = [
     _tool("find_places",
           "Search real food places in the city. It already leaves out places this person has been to, breaks their "
-          "diet rule, or offers a cuisine they dislike, and it mixes places near their taste with new ones.",
+          "diet rule, or offers a cuisine they dislike, and it mixes places near their taste with new ones. The results "
+          "appear on their screen as a list with pictures, for them to choose from.",
           {
               "say_first": {**_text, "description": "A few natural words to say aloud while you look, such as "
                             "'Hmm, let me think of somewhere near Adyar.' Vary it."},
-              "query": {**_text, "description": "Only food words: a dish, cuisine or type of place, such as 'biryani' "
-                        "or 'korean'. Leave moods and occasions out. Empty means anything."},
-              "near": {**_text, "description": "An area or a place name, or 'me' for where they are now. Leave out if unknown."},
+              "query": {**_text, "description": "Only food words: a dish, cuisine or type of place, such as 'biryani', "
+                        "'spicy' or 'korean'. Leave moods and occasions out. Several words find places that fit any of "
+                        "them. Empty means anything."},
+              "title": {**_text, "description": "A heading for the list, two to four words, such as 'Burgers in Chennai'."},
+              "near": {**_text, "description": "An area or a place name, or 'me' for where they are now. Leave out if unknown, or if they say distance doesn't matter."},
               "max_km": {"type": "number", "description": "How far they'd go from there. Defaults to 6."},
               "vegetarian": {"type": "boolean", "description": "True if anyone eating needs vegetarian food."},
+              "non_vegetarian": {"type": "boolean", "description": "True if they asked for non-veg. Leaves out pure veg places."},
               "max_price_each": {"type": "number", "description": "The most each person wants to pay, in rupees."},
               "include_visited": {"type": "boolean", "description": "True only if they want to go back somewhere."},
           }, ["say_first", "query"]),
+    _tool("offer_styles",
+          "Put picture cards of kinds of food on the screen, so they can tap the ones they fancy. Every card has real "
+          "places behind it. Use it when you can't suggest well: they want something different but can't say what, a search "
+          "found little, or they've turned down what you offered.",
+          {
+              "title": {**_text, "description": "A short question, such as 'What sounds good?'"},
+              "near": {**_text, "description": "Only if they must stay near a place."},
+              "max_km": {"type": "number"},
+              "vegetarian": {"type": "boolean"},
+              "non_vegetarian": {"type": "boolean"},
+          }, ["title"]),
     _tool("show",
-          "Put something on the screen, replacing what is there. Use it sparingly.",
+          "Put something else on the screen, replacing what is there. Use it sparingly.",
           {
               "kind": {"type": "string", "enum": ["places", "route", "map", "note", "clear"],
-                       "description": "places: cards to choose from. route: stops in order. map: where places are. "
+                       "description": "places: a shorter list than the search gave. route: stops in order. map: where places are. "
                                       "note: a few short lines worth reading, such as what to order. clear: empty the screen."},
               "title": {**_text, "description": "A short title."},
               "items": {"type": "array", "description": "For places, route and map.", "items": {
@@ -112,6 +128,8 @@ class Turn:
         self.sentences: list[str] = []
         self.done = False
         self.cancelled = False
+        self.listed = False  # a search in this turn already put a list on the screen
+        self.stuck = False  # the last search found nothing
         self.cost = 0.0
         self._buffer = ""
         self._began = time.monotonic()
@@ -173,6 +191,31 @@ class Guide:
         self._thread.start()
         return turn
 
+    def tap(self, action: str, **what) -> Turn | None:
+        """They chose something on the screen. This counts as them speaking."""
+        if action == "styles":
+            picked = [s for s in what.get("styles", []) if s in LABELS]
+            if not picked:
+                return None
+            return self.hear(f"I'd like: {', '.join(picked)}. (Picked on the style cards. Search for all of these together, "
+                             "with exactly these words as the query.)", how="tapped")
+        if action == "other_styles":
+            return self.hear("(Tapped 'Show me other styles' under the list.)", how="tapped")
+        place = self.places.by_id.get(what.get("place_id"))
+        if place is None or place["id"] not in self._found:
+            return None
+        if action == "going":
+            self.memory.log_visit(self.person, place, "planned")
+            return self.hear(f"I'll go to {place['name']}. (Tapped on the screen, and already saved as planned.)", how="tapped")
+        if action == "no":
+            self.memory.log_visit(self.person, place, "turned down")
+            if self.screen and "items" in self.screen:
+                left = [i for i in self.screen["items"] if i["place"] is not place]
+                self.screen = {**self.screen, "items": left} if left else None
+            return self.hear(f"Not {place['name']}. (Tapped 'Not for me'. It's saved and off the list. The rest of the list "
+                             "is still there.)", how="tapped")
+        return None
+
     def stop(self) -> None:
         if self.turn and not self.turn.done:
             self.turn.cancelled = True
@@ -193,6 +236,8 @@ class Guide:
                     city=self.places.city["city"], memory=self.memory.summary(self.person))
             added.append({"role": "user", "content": self._situation() + (text or self._opening())})
             self._loop(turn, added)
+            if turn.stuck and not turn.cancelled:  # never leave them with nothing to go on
+                self._do_offer_styles(turn, "What sounds good instead?")
         except anthropic.AuthenticationError as e:
             self._note("problem", what=f"API error {e.status_code}")
             turn.say("My key isn't being accepted. Could you check the one in the dot env file?")
@@ -248,8 +293,17 @@ class Guide:
         if said:
             self.memory.add_talk(self.person, "you", said)
             spoken = f" {norm(said)} "
+            self._mark_picks(turn, spoken)
             self.memory.note_suggested(self.person, [
                 p for p in (self.places.by_id[i] for i in self._found) if f" {norm(p['name'])} " in spoken])
+
+    def _mark_picks(self, turn: Turn, spoken: str) -> None:
+        """Move the places it just recommended aloud to the top of the list."""
+        if not turn.listed or not self.screen or self.screen["kind"] != "places":
+            return
+        items = [{**i, "pick": f" {norm(i['place']['name'])} " in spoken} for i in self.screen["items"]]
+        if sum(i["pick"] for i in items) <= 3:
+            self.screen = {**self.screen, "items": sorted(items, key=lambda i: not i["pick"])}
 
     def _opening(self) -> str:
         known = self.memory.facts(self.person) or self.memory.visits(self.person)
@@ -333,14 +387,34 @@ class Guide:
             return {"error": "That didn't work. Carry on without it."}, True
         return result, "error" in result
 
-    def _do_find_places(self, turn: Turn, say_first: str = "", **search) -> dict:
+    def _do_find_places(self, turn: Turn, say_first: str = "", title: str = "", **search) -> dict:
         if say_first and not turn.sentences:
             turn.say(say_first)
         result = self.places.find(self.person, here=self.here, **search)
         self._found.update(p["id"] for p in result["places"])
+        turn.stuck = not result["places"] and not turn.listed
+        if result["places"] and not turn.cancelled:
+            found = [self.places.by_id[p["id"]] for p in result["places"]]
+            self.places.add_photos(found)
+            items = [{"place": p, "why": p["known_for"], "km": d.get("km")} for p, d in zip(found, result["places"])]
+            if turn.listed:  # a second search in the same turn adds to the list
+                known = {i["place"]["id"] for i in self.screen["items"]}
+                items = self.screen["items"] + [i for i in items if i["place"]["id"] not in known]
+                title = self.screen["title"]
+            self.screen = {"kind": "places", "title": speakable(title) or "Places to try", "items": items[:12]}
+            turn.listed = True
         return result
 
+    def _do_offer_styles(self, turn: Turn, title: str, **where) -> dict:
+        cards = self.places.styles(self.person, here=self.here, **where)
+        if len(cards) < 2:
+            return {"error": "There aren't enough places for that. Try without the area."}
+        self.screen = {"kind": "styles", "title": speakable(title), "cards": cards}
+        turn.listed = turn.stuck = False
+        return {"ok": True, "on_screen": [c["label"] for c in cards]}
+
     def _do_show(self, turn: Turn, kind: str, title: str = "", items=(), lines=()) -> dict:
+        turn.stuck = False
         if kind == "clear":
             self.screen = None
             return {"ok": True}
@@ -355,6 +429,7 @@ class Guide:
         if unknown or not found:
             return {"error": f"Use place ids from find_places. Not recognised: {unknown}"}
         self.screen = {"kind": kind, "title": title, "items": [{"place": p, "why": why} for p, why in found[:8]]}
+        turn.listed = kind == "places"
         self.memory.note_suggested(self.person, [p for p, _ in found])
         return {"ok": True}
 

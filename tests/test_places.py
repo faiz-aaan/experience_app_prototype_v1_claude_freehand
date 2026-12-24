@@ -3,6 +3,7 @@ import json
 import pytest
 import requests
 
+from guide.config import ROOT
 from guide.places import is_veg_diet
 
 
@@ -149,3 +150,54 @@ def test_a_failed_map_server_falls_back_to_the_next_then_to_an_old_copy(places, 
     monkeypatch.setattr(requests, "post", lambda url, **k: Reply(False))
     assert places.load_osm() is False
     assert places.osm_status == "ready" and "Pho Corner" in names(places.find("asha", "vietnamese"))
+
+
+def test_the_requests_that_failed_in_a_real_chat(places):
+    burgers = places.find("asha", "burgers", near="T Nagar")
+    assert len(burgers["places"]) == 8 and all("burgers" in p["cuisines"] for p in burgers["places"])
+    assert len(places.find("asha", "punjabi cuisine", near="T Nagar")["places"]) >= 4
+    punjabi = places.find("asha", "punjabi cuisine", near="Chennai")
+    assert len(punjabi["places"]) == 8 and all("punjabi" in p["cuisines"] for p in punjabi["places"])
+    assert places.find("asha", "different cuisines, new food to try", near="T Nagar")["total_matches"] > 20
+    spicy = places.find("asha", "spicy non veg", near="T Nagar")
+    assert len(spicy["places"]) >= 6 and all(p["vegetarian"] != "pure veg" for p in spicy["places"])
+    assert places.find("asha", "burgers", near="Chennai", max_km=30)["searched_around"] == "all of Chennai"
+
+
+def test_north_indian_is_not_south_indian(places):
+    assert all("north indian" in p["cuisines"] for p in places.find("asha", "north indian")["places"])
+
+
+def test_looks_further_when_an_area_has_too_little(places):
+    result = places.find("asha", "korean", near="Tambaram", max_km=3)
+    assert "widened" in result and len(result["places"]) >= 3
+
+
+def test_admits_when_it_only_has_something_similar(places):
+    result = places.find("asha", "vietnamese")
+    assert "only_similar" in result and "offer_styles" in result["hint"]
+
+
+def test_style_cards_only_offer_what_exists(memory, places):
+    memory.remember("asha", "diet", "vegetarian")
+    cards = places.styles("asha")
+    assert 6 <= len(cards) <= 9
+    for c in cards:
+        assert places.find("asha", c["label"], limit=50)["total_matches"] >= c["count"] >= 3
+        assert (ROOT / "static" / "art" / f"{c['art']}.webp").exists()
+
+
+def test_google_photos_are_fetched_without_exposing_the_key(places, monkeypatch):
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"photoUri": "https://lh3.googleusercontent.com/x"}
+
+    sent = []
+    monkeypatch.setattr(requests, "get", lambda url, **k: sent.append((url, k)) or Reply())
+    places.google_key = "secret"
+    p = {"photo": {"name": "places/1/photos/2", "authorAttributions": [{"displayName": "Ravi"}]}}
+    places.add_photos([p])
+    assert p["image"].startswith("https://lh3") and p["photo_by"] == "Ravi" and "secret" not in sent[0][0]

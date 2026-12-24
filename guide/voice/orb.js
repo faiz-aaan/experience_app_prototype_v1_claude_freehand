@@ -144,11 +144,13 @@ class Orb {
         this.set("idle", "Tap when you want me");
       }
     };
+    rec.onstart = () => { this.deaf = false; };
     this.set("listening");
     rec.start();
   }
 
   noMic(why, problem) {
+    this.deaf = true; // don't try again after every reply, only when they tap
     this.set("idle", why);
     this.showForm();
     this.emit("trouble", { id: newId(), what: `${problem}: ${why}` });
@@ -204,6 +206,13 @@ class Orb {
     this.silence();
   }
 
+  // They tapped something on the screen, so stop talking and listening, and wait for the answer to that.
+  makeWay() {
+    this.started = true;
+    this.hush();
+    this.set("thinking");
+  }
+
   silence() {
     this.finish?.();
     this.finish = null;
@@ -225,7 +234,8 @@ class Orb {
       this.set("thinking");
     } else if (this.waiting) {
       this.waiting = false;
-      this.listen();
+      if (this.deaf) this.set("idle", "Type your answer, or tap me to try the microphone again");
+      else this.listen();
     }
   }
 
@@ -245,7 +255,7 @@ class Orb {
   // Streamlit can replace the component while a page settles. The new orb carries on from the old one.
   takeOver(old) {
     old.pause();
-    for (const k of ["started", "turn", "next", "waiting", "muted", "quiet"]) this[k] = old[k];
+    for (const k of ["started", "turn", "next", "waiting", "muted", "quiet", "deaf"]) this[k] = old[k];
     this.show(old.caption.textContent, old.caption.classList.contains("theirs"));
     if (!old.form.hidden) this.showForm();
     if (old.state === "thinking") this.set("thinking");

@@ -13,6 +13,8 @@ from guide import config
 from guide.memory import Memory
 from guide.places import Places
 from guide.report import report
+from guide.screen import board
+from guide.styles import art_for
 from guide.voice import orb
 
 LANGUAGES = {"English": "en-IN", "Tamil": "ta-IN", "Hindi": "hi-IN", "Telugu": "te-IN", "Malayalam": "ml-IN", "Kannada": "kn-IN"}
@@ -53,43 +55,38 @@ def route_link(items: list[dict]) -> str:
     return "https://www.google.com/maps/dir/?" + urlencode(query, quote_via=quote)
 
 
-def card(item: dict, n: int, route: bool) -> str:
+def on_board(item: dict) -> dict:
+    """What the screen needs to know about one place."""
     p = item["place"]
-    facts = [p["area"], ", ".join(c.title() for c in p["cuisines"][:3])]
-    if p["veg"] == "only":
-        facts.append("Pure veg")
+    price = {"low": "₹", "mid": "₹₹", "high": "₹₹₹"}.get(p["price_level"], "")
     if p["price_each"]:
-        facts.append(f"About ₹{p['price_each']} each")
-    elif p["price_level"]:
-        facts.append({"low": "Cheap", "mid": "Mid-range", "high": "Expensive"}[p["price_level"]])
-    if p.get("rating"):
-        facts.append(f"{p['rating']} on Google")
-    number = f'<span class="n">{n}</span>' if route else ""
-    listed = "".join(f"<li>{escape(f)}</li>" for f in facts if f)
-    return (f'<article class="place c{(n - 1) % 4}">{number}<div class="what"><h3>{escape(p["name"])}</h3>'
-            f'<p>{escape(item["why"])}</p></div><ul>{listed}</ul>'
-            f'<a href="{escape(map_link(p))}" target="_blank" rel="noopener">Open in Maps</a></article>')
+        price = f"About ₹{p['price_each']} each"
+    veg = {"only": "Pure veg", "no": "Non-veg"}.get(p["veg"], "")
+    details = [("Address", p["address"] or f"{p['area']}, {places.city['city']}"), ("Hours", p["hours"] or "Not known, so call ahead"),
+               ("Photo", p.get("photo_by") and f"{p['photo_by']}, on Google Maps")]
+    return {"id": p["id"], "name": p["name"], "area": p["area"], "why": item["why"], "km": item.get("km"), "pick": item.get("pick", False),
+            "kind": ", ".join(c.capitalize() for c in p["cuisines"][:2]), "price": price, "veg": veg,
+            "rating": p.get("rating"), "ratings": p.get("ratings"),
+            "open": {True: "Open now", False: "Closed now"}.get(p.get("open_now"), ""),
+            "details": [d for d in details if d[1]], "map": map_link(p), "image": p.get("image"), "art": art_for(p["cuisines"])}
 
 
-def draw_screen(screen: dict | None) -> None:
+def draw_screen(screen: dict | None) -> dict | None:
+    """Show it, and return what they tapped."""
     if not screen:
-        return
-    title = f"<h2>{escape(screen['title'])}</h2>" if screen["title"] else ""
-    if screen["kind"] == "note":
-        lines = "".join(f"<li>{escape(x)}</li>" for x in screen["lines"])
-        st.html(f'<div class="shown">{title}<ul class="note">{lines}</ul></div>')
-        return
-    items = screen["items"]
-    route = screen["kind"] == "route"
+        return None
+    st.html('<span class="shown"></span>')  # tells style.css to make room
+    data = {k: screen[k] for k in ("title", "kind", "lines", "cards") if k in screen}
+    if items := screen.get("items"):
+        data["items"] = [on_board(i) for i in items]
+        if screen["kind"] == "route" and len(items) > 1:
+            data["whole"] = route_link(items)
     if screen["kind"] == "map":
-        st.html(f'<div class="shown">{title}</div>')
-        st.map([{"lat": i["place"]["at"][0], "lon": i["place"]["at"][1]} for i in items], size=60, color="#ff5a2b", height=340)
-        title = ""
+        st.map([{"lat": i["place"]["at"][0], "lon": i["place"]["at"][1]} for i in items], size=60, color="#ff5a2b", height=300)
         if not all(i["place"]["exact"] for i in items):
             st.caption("Some dots mark the neighbourhood, not the exact door. Open in Maps for the exact spot.")
-    cards = "".join(card(i, n, route) for n, i in enumerate(items, 1))
-    whole = f'<a class="all" href="{escape(route_link(items))}" target="_blank" rel="noopener">Open the whole route in Maps</a>' if route and len(items) > 1 else ""
-    st.html(f'<div class="shown">{title}<div class="{"route" if route else "places"}">{cards}</div>{whole}</div>')
+        data["kind"] = "places"
+    return board(key="board_view", data=data, on_tap_change=lambda: None).tap
 
 
 def download(person: str | None) -> None:
@@ -147,7 +144,7 @@ def talk() -> None:
     done = turn.done if turn else True
     # Both halves are always here, and style.css rearranges them, because moving the orb would cut it off mid-sentence.
     with st.container(key="room"):
-        talker, board = st.container(key="talker"), st.container(key="board")
+        talker, stage = st.container(key="talker"), st.container(key="board")
     with talker:
         result = orb(
             key="orb", **{f"on_{name}_change": lambda: None for name in ("event", "where", "who", "trouble")},
@@ -171,8 +168,13 @@ def talk() -> None:
     if result.who and not st.session_state.get("person"):
         st.session_state.person = result.who["person"]
         st.rerun()
-    with board:
-        draw_screen(guide.screen if guide else None)
+    with stage:
+        tap = draw_screen(guide.screen if guide else None)
+    if tap and tap["id"] != st.session_state.get("last_tap"):
+        st.session_state.last_tap = tap["id"]
+        if answer := guide.tap(tap["action"], place_id=tap.get("place_id"), styles=tap.get("styles", [])):
+            st.session_state.replies = answer.number
+        st.rerun()
     if turn and done and st.session_state.get("polling"):
         st.rerun()  # the reply is complete, so stop refreshing
 

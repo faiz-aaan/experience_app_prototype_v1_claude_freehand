@@ -27,9 +27,13 @@ def _tool(e: dict, places: Places) -> str:
             f"{p['name']} in {p['area']}" + (f" ({p['for_them']})" if p.get("for_them") else "") for p in result["places"])
         line = (f"Searched ({_args(args)}) around {result['searched_around']}. {result['total_matches']} matched. "
                 f"Offered to the AI: {found or 'nothing'}.")
+        if result.get("widened"):
+            line += " Looked beyond the area, because it had too few."
         if result["left_out_because_visited"]:
             line += f" Left out as already visited: {', '.join(result['left_out_because_visited'])}."
         return line
+    if name == "offer_styles":
+        return f"Offered style cards ({args['title']}): {', '.join(result['on_screen'])}"
     if name == "show":
         # Place ids only mean something while the app is running, so give names.
         names = [f"{places.by_id[i['place_id']]['name'] if i['place_id'] in places.by_id else i['place_id']}: {i['why']}"
@@ -50,6 +54,7 @@ def report(memory: Memory, person: str, settings: Settings, places: Places) -> s
     out = ["# Food guide conversation", "", INTRO, "", "## Setup", "",
            f"- AI model: {settings.model}, effort {settings.effort}",
            f"- Places known: {len(places.all)} (OpenStreetMap: {places.osm_status}, Google: {'on' if settings.google_key else 'off'})",
+           *(f"- Map problem: {p}" for p in places.osm_problems),
            f"- Total AI spending: ${memory.spent():.4f}", "", "## What I know about you now", "",
            *memory.summary(person, talk=False).splitlines()[1:], "", "## Conversation", ""]
     # Talk from before this record was kept
