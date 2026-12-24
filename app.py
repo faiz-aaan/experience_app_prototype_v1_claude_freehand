@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from html import escape
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import streamlit as st
@@ -10,21 +12,11 @@ import streamlit as st
 from guide import config
 from guide.memory import Memory
 from guide.places import Places
+from guide.report import report
 from guide.voice import orb
 
 LANGUAGES = {"English": "en-IN", "Tamil": "ta-IN", "Hindi": "hi-IN", "Telugu": "te-IN", "Malayalam": "ml-IN", "Kannada": "kn-IN"}
-STYLE = """<style>
-.block-container{max-width:720px;padding-top:2.2rem}
-.shown{display:grid;gap:10px;margin-top:6px}
-.shown h3{padding:0;margin:0 0 2px;font-size:1.15rem;text-align:center;font-weight:600}
-.shown a{color:#0e5a37;font-weight:600}
-.card{background:#fff;color:#12261c;border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px}
-.card.plain{grid-template-columns:minmax(0,1fr)}
-.stop{width:30px;height:30px;border-radius:50%;background:#f6bd27;display:grid;place-items:center;font-weight:600}
-.card b{font-size:1.1rem;font-weight:600}.card p{margin:2px 0 0}.card .facts{color:#46594e;font-size:.93rem}
-.note{background:#fff;color:#12261c;border-radius:14px;padding:14px 18px}.note p{margin:5px 0;font-size:1.08rem}
-.all a{display:block;text-align:center;color:#f6bd27;padding:8px}
-</style>"""
+STYLE = Path(__file__).with_name("style.css").read_text(encoding="utf-8")
 
 
 def secrets() -> dict:
@@ -61,7 +53,7 @@ def route_link(items: list[dict]) -> str:
     return "https://www.google.com/maps/dir/?" + urlencode(query, quote_via=quote)
 
 
-def card(item: dict, stop: int | None) -> str:
+def card(item: dict, n: int, route: bool) -> str:
     p = item["place"]
     facts = [p["area"], ", ".join(c.title() for c in p["cuisines"][:3])]
     if p["veg"] == "only":
@@ -72,30 +64,40 @@ def card(item: dict, stop: int | None) -> str:
         facts.append({"low": "Cheap", "mid": "Mid-range", "high": "Expensive"}[p["price_level"]])
     if p.get("rating"):
         facts.append(f"{p['rating']} on Google")
-    number = f'<div class="stop">{stop}</div>' if stop else ""
-    return (f'<div class="card{"" if stop else " plain"}">{number}<div><b>{escape(p["name"])}</b><p>{escape(item["why"])}</p>'
-            f'<p class="facts">{escape(" · ".join(f for f in facts if f))}</p>'
-            f'<a href="{escape(map_link(p))}" target="_blank" rel="noopener">Open in Maps</a></div></div>')
+    number = f'<span class="n">{n}</span>' if route else ""
+    listed = "".join(f"<li>{escape(f)}</li>" for f in facts if f)
+    return (f'<article class="place c{(n - 1) % 4}">{number}<div class="what"><h3>{escape(p["name"])}</h3>'
+            f'<p>{escape(item["why"])}</p></div><ul>{listed}</ul>'
+            f'<a href="{escape(map_link(p))}" target="_blank" rel="noopener">Open in Maps</a></article>')
 
 
 def draw_screen(screen: dict | None) -> None:
     if not screen:
         return
-    title = f"<h3>{escape(screen['title'])}</h3>" if screen["title"] else ""
+    title = f"<h2>{escape(screen['title'])}</h2>" if screen["title"] else ""
     if screen["kind"] == "note":
-        st.html(f'<div class="shown">{title}<div class="note">{"".join(f"<p>{escape(x)}</p>" for x in screen["lines"])}</div></div>')
+        lines = "".join(f"<li>{escape(x)}</li>" for x in screen["lines"])
+        st.html(f'<div class="shown">{title}<ul class="note">{lines}</ul></div>')
         return
     items = screen["items"]
     route = screen["kind"] == "route"
     if screen["kind"] == "map":
         st.html(f'<div class="shown">{title}</div>')
-        st.map([{"lat": i["place"]["at"][0], "lon": i["place"]["at"][1]} for i in items], size=60, color="#f6bd27", height=300)
+        st.map([{"lat": i["place"]["at"][0], "lon": i["place"]["at"][1]} for i in items], size=60, color="#ff5a2b", height=340)
         title = ""
         if not all(i["place"]["exact"] for i in items):
             st.caption("Some dots mark the neighbourhood, not the exact door. Open in Maps for the exact spot.")
-    cards = "".join(card(i, n if route else None) for n, i in enumerate(items, 1))
-    whole = f'<div class="all"><a href="{escape(route_link(items))}" target="_blank" rel="noopener">Open the whole route in Maps</a></div>' if route and len(items) > 1 else ""
-    st.html(f'<div class="shown">{title}{cards}{whole}</div>')
+    cards = "".join(card(i, n, route) for n, i in enumerate(items, 1))
+    whole = f'<a class="all" href="{escape(route_link(items))}" target="_blank" rel="noopener">Open the whole route in Maps</a>' if route and len(items) > 1 else ""
+    st.html(f'<div class="shown">{title}<div class="{"route" if route else "places"}">{cards}</div>{whole}</div>')
+
+
+def download(person: str | None) -> None:
+    if person and memory.has_history(person):
+        st.download_button(
+            "Download chat", lambda: report(memory, person, settings, places), on_click="ignore",
+            file_name=f"food-guide-chat-{datetime.now():%Y-%m-%d-%H%M}.md", mime="text/markdown", icon=":material/download:",
+            help="What you both said, plus what I searched, showed and saved, and how long I took. Read it before you share it.")
 
 
 def about_you(person: str | None) -> None:
@@ -143,28 +145,41 @@ def talk() -> None:
     turn = guide.turn if guide else None
     # Copy `done` first: once it is true, no more sentences can arrive.
     done = turn.done if turn else True
-    result = orb(
-        key="orb", on_event_change=lambda: None, on_where_change=lambda: None,
-        data={"lang": LANGUAGES[st.session_state.get("language", "English")], "turn": turn.number if turn else 0,
-              "sentences": list(turn.sentences) if turn else [], "done": done},
-    )
+    # Both halves are always here, and style.css rearranges them, because moving the orb would cut it off mid-sentence.
+    with st.container(key="room"):
+        talker, board = st.container(key="talker"), st.container(key="board")
+    with talker:
+        result = orb(
+            key="orb", **{f"on_{name}_change": lambda: None for name in ("event", "where", "who", "trouble")},
+            data={"person": st.session_state.get("person"), "lang": LANGUAGES[st.session_state.get("language", "English")], "turn": turn.number if turn else 0,
+                  "sentences": list(turn.sentences) if turn else [], "done": done},
+        )
     if spot := result.where:
         guide_for(spot["person"]).here = (spot["lat"], spot["lng"])
+    if (trouble := result.trouble) and trouble["id"] != st.session_state.get("last_trouble"):
+        st.session_state.last_trouble = trouble["id"]
+        memory.add_event(trouble["person"], "problem", what=trouble["what"])
     event = result.event
     if event and event["id"] != st.session_state.get("last_event"):
         st.session_state.last_event = event["id"]
         guide = guide_for(event["person"])
         guide.language = st.session_state.get("language", "English")
-        st.session_state.replies = guide.hear(event.get("text")).number
+        st.session_state.person = event["person"]
+        how = {k: event[k] for k in ("how", "sure", "cut", "voice") if event.get(k)}
+        st.session_state.replies = guide.hear(event.get("text"), **how).number
         st.rerun()
-    draw_screen(guide.screen if guide else None)
+    if result.who and not st.session_state.get("person"):
+        st.session_state.person = result.who["person"]
+        st.rerun()
+    with board:
+        draw_screen(guide.screen if guide else None)
     if turn and done and st.session_state.get("polling"):
         st.rerun()  # the reply is complete, so stop refreshing
 
 
-st.set_page_config(page_title="Food guide", page_icon=":material/restaurant:", layout="centered")
+st.set_page_config(page_title="Food guide", page_icon=":material/restaurant:", layout="wide")
 settings, memory, places = services()
-st.html(STYLE)
+st.html(f"<style>{STYLE}</style>")
 
 if not settings.provider:
     st.title("One thing before we talk")
@@ -179,8 +194,11 @@ with st.spinner("Waking up. The first start can take a minute or two."):
     from guide.agent import Guide
 
 current = st.session_state.get("guide")
-with st.container(horizontal=True, horizontal_alignment="right"):
-    about_you(current.person if current else None)
+person = st.session_state.get("person")
+with st.container(key="top", horizontal=True, vertical_alignment="center"):
+    st.html(f'<p class="mark">Food guide <span>{escape(places.city["city"])}</span></p>')
+    download(person)
+    about_you(person)
 # Refresh quickly only while a reply is on its way.
 st.session_state.polling = bool(current and current.turn and not current.turn.done)
 st.fragment(talk, run_every=0.35 if st.session_state.polling else None)()

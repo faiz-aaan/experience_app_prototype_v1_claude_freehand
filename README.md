@@ -26,7 +26,11 @@ The packages go in `.venv` one folder up, and `--no-compile` skips some extra fi
 
 On macOS or Linux, run `python3 -m venv .venv`, then use `.venv/bin/python` and `cp`.
 
-Put your key after `OPENROUTER_API_KEY=` when Notepad opens the file, and save it. Then tap the orb, allow the microphone, and talk. Location is optional and lets it answer "near me". Edge usually has the most natural voices.
+Put your key after `OPENROUTER_API_KEY=` when Notepad opens the file, and save it. Then tap the coloured shape, allow the microphone, and talk. Location is optional and lets it answer "near me". Edge usually has the most natural voices.
+
+## Share a conversation
+
+**Download chat** gives you a readable `.md` file: what you both said, what the guide searched, showed and saved, how long it took, what each reply cost, and any problems. It has no keys, but it does include what the guide knows about you, so read it before you share it.
 
 ## What it costs
 
@@ -45,10 +49,12 @@ Voice and maps are free. Your browser's maker may process your speech online.
 | File | What it does |
 |---|---|
 | `app.py` | The page: the orb, what the guide shows, and the **You** menu |
-| `guide/voice/` | The orb: listening and speaking in the browser |
+| `style.css` | How the page looks |
+| `guide/voice/` | The moving shape, and listening and speaking in the browser |
 | `guide/agent.py` | The conversation with Claude and the tools it can use |
 | `guide/prompt.py` | The guide's character and rules |
 | `guide/places.py` | Finds places and applies the firm rules: visited, diet, budget, distance, something new |
+| `guide/report.py` | Writes the file you get from **Download chat** |
 | `guide/memory.py` | What it remembers, in `guide.db` on your computer |
 
 For another city, copy `data/chennai.json`, change its contents and set `CITY_FILE`.

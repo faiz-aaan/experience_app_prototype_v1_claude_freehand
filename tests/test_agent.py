@@ -2,6 +2,7 @@ import json
 import time
 
 from guide.agent import Turn
+from guide.report import report
 
 FIND = ("find_places", {"say_first": "Let me think.", "query": "tiffin", "near": "Mylapore"})
 
@@ -124,3 +125,24 @@ def test_sentences_are_released_early_and_cleaned():
     turn.feed(", so walk! ")
     turn.flush()
     assert turn.sentences[1] == "It's 2.5 km away, so walk!"
+
+
+def test_the_download_tells_the_whole_story(claude, guide, ask):
+    guide.memory.add_talk("asha", "them", "an older chat")
+    claude.script = [
+        [("find_places", {"say_first": "Let me think.", "query": "dosa"})],
+        lambda body: [("show", {"kind": "places", "title": "Dosa", "items": [
+            {"place_id": json.loads(body["messages"][-1]["content"][0]["content"])["places"][0]["id"], "why": "crisp"}]})],
+        ["Go here."],
+        500, 500, 500,
+    ]
+    ask("somewhere for dosa")
+    name = guide.screen["items"][0]["place"]["name"]
+    ask("and now?")
+    text = report(guide.memory, "asha", guide.settings, guide.places)
+    order = [text.index(x) for x in ("an older chat", "somewhere for dosa", "Searched (query: dosa)", f"{name}: crisp", "Go here.",
+                                     "Problem: API error 500", "Something went wrong")]
+    assert order == sorted(order)
+    assert guide.settings.api_key not in text
+    guide.memory.forget_everything("asha")
+    assert "dosa" not in report(guide.memory, "asha", guide.settings, guide.places).lower()

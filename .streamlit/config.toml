@@ -1,10 +1,11 @@
 [theme]
-base = "dark"
-primaryColor = "#f6bd27"
-backgroundColor = "#062417"
-secondaryBackgroundColor = "#0d3a26"
-textColor = "#f3f8f3"
-font = "Hind Madurai:https://fonts.googleapis.com/css2?family=Hind+Madurai:wght@400;500;600&display=swap, sans-serif"
+base = "light"
+primaryColor = "#ff5a2b"
+backgroundColor = "#f8f8f5"
+secondaryBackgroundColor = "#ecece6"
+textColor = "#151515"
+baseRadius = "full"
+font = "Rethink Sans:https://fonts.googleapis.com/css2?family=Rethink+Sans:wght@400..800&display=swap, Hind Madurai, sans-serif"
 
 [browser]
 gatherUsageStats = false

@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import threading
+import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -111,7 +112,14 @@ class Turn:
         self.sentences: list[str] = []
         self.done = False
         self.cancelled = False
+        self.cost = 0.0
         self._buffer = ""
+        self._began = time.monotonic()
+        self.first_words: float | None = None  # seconds until there was something to say
+
+    @property
+    def seconds(self) -> float:
+        return round(time.monotonic() - self._began, 1)
 
     def feed(self, text: str) -> None:
         """Take streamed text and release whole sentences, so speech can start early."""
@@ -130,6 +138,8 @@ class Turn:
 
     def _release(self, text: str) -> None:
         if text := speakable(text):
+            if self.first_words is None:
+                self.first_words = self.seconds
             self.sentences.append(text)
 
 
@@ -153,9 +163,10 @@ class Guide:
             self.client = anthropic.Anthropic(base_url=settings.base_url, api_key=settings.api_key, timeout=45)
 
     # Called by the page
-    def hear(self, text: str | None) -> Turn:
-        """Start answering. None means they just opened the app."""
+    def hear(self, text: str | None, **how) -> Turn:
+        """Start answering. None means they just opened the app. `how` is only for the record."""
         self.stop()
+        self._note("said" if text else "opened", text=text, language=self.language, **how)
         self._count += 1
         self.turn = turn = Turn(self._count)
         self._thread = threading.Thread(target=self._answer, args=(turn, text), daemon=True)
@@ -182,26 +193,41 @@ class Guide:
                     city=self.places.city["city"], memory=self.memory.summary(self.person))
             added.append({"role": "user", "content": self._situation() + (text or self._opening())})
             self._loop(turn, added)
-        except anthropic.AuthenticationError:
+        except anthropic.AuthenticationError as e:
+            self._note("problem", what=f"API error {e.status_code}")
             turn.say("My key isn't being accepted. Could you check the one in the dot env file?")
-        except anthropic.PermissionDeniedError:
+        except anthropic.PermissionDeniedError as e:
+            self._note("problem", what=f"API error {e.status_code}")
             turn.say("Your key isn't allowed to use this model. Check the account's settings.")
-        except anthropic.RateLimitError:
+        except anthropic.RateLimitError as e:
+            self._note("problem", what=f"API error {e.status_code}")
             turn.say("I'm getting too many requests right now. Give me a minute and ask again.")
         except anthropic.APIStatusError as e:
             log.error("API error %s: %s", e.status_code, e.message)
+            self._note("problem", what=f"API error {e.status_code}: {e.message}")
             turn.say("Your AI account is out of credits." if e.status_code == 402
                      else "Something went wrong on my side. Could you say that again?")
         except anthropic.APIConnectionError:
+            self._note("problem", what="No connection to the AI")
             turn.say("I can't reach the internet right now. Check your connection and try again.")
-        except Exception:
+        except Exception as e:
             log.exception("The guide failed to answer")
+            self._note("problem", what=f"{type(e).__name__}: {e}")
             turn.say("Sorry, I lost my train of thought. Could you say that again?")
         else:
             self._commit(turn, added, text)
         finally:
             turn.flush()
+            self._note("reply", text=" ".join(turn.sentences), first_words=turn.first_words, seconds=turn.seconds,
+                       cost=turn.cost, stopped_early=turn.cancelled)
             turn.done = True
+
+    def _note(self, kind: str, **body) -> None:
+        """Keep a record for the download. Losing one must never spoil the conversation."""
+        try:
+            self.memory.add_event(self.person, kind, **body)
+        except Exception:
+            log.exception("Could not record what happened")
 
     def _commit(self, turn: Turn, added: list[dict], text: str | None) -> None:
         if turn is not self.turn:  # a newer turn has already taken over
@@ -258,6 +284,7 @@ class Guide:
             results = []
             for call in calls:
                 body, failed = self._use(turn, call.name, call.input)
+                self._note("tool", name=call.name, input=call.input, result=body)
                 results.append({"type": "tool_result", "tool_use_id": call.id, "is_error": failed,
                                 "content": json.dumps(body, ensure_ascii=False)})
             added.append({"role": "user", "content": results})
@@ -275,21 +302,22 @@ class Guide:
             for event in stream:
                 if turn.cancelled:
                     # Usage isn't final yet, so record what the start of the reply reported.
-                    self._charge(stream.current_message_snapshot.usage)
+                    self._charge(turn, stream.current_message_snapshot.usage)
                     return None
                 if event.type == "text":
                     turn.feed(event.text)
                 elif event.type == "message_delta":
                     cost = getattr(event.usage, "cost", None)  # OpenRouter reports the real cost here
             reply = stream.get_final_message()
-        self._charge(reply.usage, cost)
+        self._charge(turn, reply.usage, cost)
         return reply
 
-    def _charge(self, usage, reported=None) -> None:
+    def _charge(self, turn: Turn, usage, reported=None) -> None:
         if not isinstance(reported, (int, float)):
             pin, pout = self.settings.price
             reported = ((usage.input_tokens or 0) * pin + (usage.cache_creation_input_tokens or 0) * pin * 1.25
                         + (usage.cache_read_input_tokens or 0) * pin * 0.1 + (usage.output_tokens or 0) * pout) / 1e6
+        turn.cost += reported
         self.memory.add_spend(reported)
 
     # Tools

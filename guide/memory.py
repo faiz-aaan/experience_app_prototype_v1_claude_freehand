@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from contextlib import closing
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY, person TEXT, place_key
   area TEXT, cuisines TEXT, status TEXT, rating INTEGER, note TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS suggested(person TEXT, place_key TEXT, name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS talk(id INTEGER PRIMARY KEY, person TEXT, who TEXT, text TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, person TEXT, kind TEXT, body TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS spend(at TEXT, usd REAL);
 CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, body TEXT, at TEXT);
 """
@@ -79,7 +81,7 @@ class Memory:
         return self._run("DELETE FROM facts WHERE person=? AND id=?", person, fact_id) > 0
 
     def forget_everything(self, person: str) -> None:
-        for table in ("facts", "visits", "suggested", "talk"):
+        for table in ("facts", "visits", "suggested", "talk", "events"):
             self._run(f"DELETE FROM {table} WHERE person=?", person)
 
     # Places
@@ -120,6 +122,22 @@ class Memory:
     def recent_talk(self, person: str, limit: int = 8) -> list[dict]:
         return self._all("SELECT * FROM talk WHERE person=? ORDER BY id DESC LIMIT ?", person, limit)[::-1]
 
+    def talk_before(self, person: str, at: str) -> list[dict]:
+        return self._all("SELECT * FROM talk WHERE person=? AND at<? ORDER BY id", person, at)
+
+    # What happened behind the conversation, for the download
+    def add_event(self, person: str, kind: str, **body) -> None:
+        self._run("INSERT INTO events(person,kind,body,at) VALUES(?,?,?,?)",
+                  person, kind, json.dumps(body, ensure_ascii=False), now().isoformat())
+
+    def events(self, person: str) -> list[dict]:
+        rows = self._all("SELECT * FROM events WHERE person=? ORDER BY id", person)
+        return [{**json.loads(r["body"]), "kind": r["kind"], "at": r["at"]} for r in rows]
+
+    def has_history(self, person: str) -> bool:
+        return bool(self._all("SELECT 1 FROM talk WHERE person=? UNION SELECT 1 FROM events WHERE person=? LIMIT 1",
+                              person, person))
+
     # Spending is shared by everyone who uses this copy of the app.
     def add_spend(self, usd: float) -> None:
         self._run("INSERT INTO spend VALUES(?,?)", now().isoformat(), usd)
@@ -136,7 +154,7 @@ class Memory:
     def cache_put(self, key: str, body: str) -> None:
         self._run("INSERT OR REPLACE INTO cache VALUES(?,?,?)", key, body, now().isoformat())
 
-    def summary(self, person: str) -> str:
+    def summary(self, person: str, talk: bool = True) -> str:
         """The memory as text for the prompt."""
         lines = [f"- [{f['id']}] {f['kind']}: {f['value']}" for f in self.facts(person)]
         out = ["What you know about them:", *(lines or ["- Nothing yet. This is someone new."])]
@@ -152,8 +170,8 @@ class Memory:
                 rating = f", rated {v['rating']}/5" if v["rating"] else ""
                 note = f", said: {v['note']}" if v["note"] else ""
                 out.append(f"- {v['name']}, {v['area']} [{v['cuisines']}] ({ago(v['at'])}{rating}{note})")
-        talk = self.recent_talk(person)
-        if talk:
+        recent = self.recent_talk(person) if talk else []
+        if recent:
             out.append("The end of your last conversation:")
-            out += [f"- {'Them' if t['who'] == 'them' else 'You'}: {t['text'][:300]}" for t in talk]
+            out += [f"- {'Them' if t['who'] == 'them' else 'You'}: {t['text'][:300]}" for t in recent]
         return "\n".join(out)
