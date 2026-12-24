@@ -15,14 +15,14 @@ Windows (PowerShell):
 ```powershell
 git clone https://github.com/faiz-aaan/experience_app_prototype_v1_claude_freehand
 cd experience_app_prototype_v1_claude_freehand
-python -m venv $HOME\food-guide-env
-& $HOME\food-guide-env\Scripts\python -m pip install -r requirements.txt
+python -m venv ..\.venv
+..\.venv\Scripts\python -m pip install --no-compile -r requirements.txt
 copy .env.example .env
 notepad .env
-& $HOME\food-guide-env\Scripts\python -m streamlit run app.py --server.address localhost
+..\.venv\Scripts\python -m streamlit run app.py --server.address localhost
 ```
 
-The packages go in a folder with a short path because Windows refuses very long ones.
+The packages go in `.venv` one folder up, and `--no-compile` skips some extra files, because Windows refuses very long paths.
 
 On macOS or Linux, run `python3 -m venv .venv`, then use `.venv/bin/python` and `cp`.
 
