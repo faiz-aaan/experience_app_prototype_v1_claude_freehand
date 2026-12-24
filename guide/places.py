@@ -13,6 +13,7 @@ import logging
 import math
 import random
 import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -22,7 +23,8 @@ from .memory import Memory, ago, norm
 
 log = logging.getLogger(__name__)
 
-OVERPASS = "https://overpass-api.de/api/interpreter"
+OVERPASS = ("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
+RETRY_AFTER = (120, 600, 1800)  # seconds
 GOOGLE = "https://places.googleapis.com/v1/places:searchText"
 LEVEL_PRICE = {"low": 200, "mid": 500, "high": 1500}  # rupees each, used only to rank and filter
 GOOGLE_LEVEL = {"PRICE_LEVEL_INEXPENSIVE": "low", "PRICE_LEVEL_MODERATE": "mid",
@@ -85,28 +87,47 @@ class Places:
         return p
 
     def load_osm_in_background(self) -> None:
-        threading.Thread(target=self.load_osm, daemon=True).start()
+        def keep_trying():
+            for wait in (*RETRY_AFTER, None):
+                if self.load_osm() or wait is None:
+                    return
+                time.sleep(wait)
 
-    def load_osm(self) -> None:
+        threading.Thread(target=keep_trying, daemon=True).start()
+
+    def load_osm(self) -> bool:
         cache_key = "osm:" + self.city["city"]
-        try:
-            body = self.memory.cache_get(cache_key, max_days=30)
-            if body is None:
-                box = ",".join(map(str, self.city["bbox"]))
-                query = (f'[out:json][timeout:90];(nwr["amenity"~"^(restaurant|fast_food|cafe|ice_cream|food_court)$"]'
-                         f'["name"]({box});nwr["shop"~"^(bakery|confectionery|pastry)$"]["name"]({box}););out center tags;')
-                r = requests.post(OVERPASS, data={"data": query}, timeout=120,
+        data = self.memory.cache_get(cache_key, max_days=30)
+        if data is None:
+            data = self._download_osm()
+            if data:
+                self.memory.cache_put(cache_key, data)
+        fresh = data is not None
+        if not fresh:
+            data = self.memory.cache_get(cache_key, max_days=3650)  # an old copy beats none
+        if data:
+            self._install(self.merge(self.starter, self.parse_osm(json.loads(data))))
+        self.osm_status = "ready" if data else "unavailable"
+        return fresh
+
+    def _download_osm(self) -> str | None:
+        box = ",".join(map(str, self.city["bbox"]))
+        query = (f'[out:json][timeout:90];(nwr["amenity"~"^(restaurant|fast_food|cafe|ice_cream|food_court)$"]'
+                 f'["name"]({box});nwr["shop"~"^(bakery|confectionery|pastry)$"]["name"]({box}););out center tags;')
+        for server in OVERPASS:
+            try:
+                r = requests.post(server, data={"data": query}, timeout=120,
                                   headers={"User-Agent": "city-food-guide/1.0"})
                 r.raise_for_status()
-                body = r.text
-                if not json.loads(body).get("elements"):
-                    raise ValueError("OpenStreetMap returned no places")
-                self.memory.cache_put(cache_key, body)
-            self._install(self.merge(self.starter, self.parse_osm(json.loads(body))))
-            self.osm_status = "ready"
-        except (requests.RequestException, ValueError) as e:
-            log.warning("OpenStreetMap is unavailable, using the starter list only: %s", e)
-            self.osm_status = "unavailable"
+                reply = json.loads(r.text)
+                if reply.get("elements") and "remark" not in reply:  # a remark means it was cut short
+                    return r.text
+                log.info("%s sent an incomplete answer", server)
+            except (requests.RequestException, ValueError) as e:
+                log.info("%s failed: %s", server, e)
+        log.warning("The wider city map isn't available right now. The app works with its starter list of places "
+                    "and will try again by itself.")
+        return None
 
     def nearest_area(self, at) -> str:
         return min(self.areas, key=lambda a: km(self.areas[a], at))

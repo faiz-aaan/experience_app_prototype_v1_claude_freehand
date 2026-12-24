@@ -128,3 +128,24 @@ def test_google_results_keep_stable_ids(places, monkeypatch):
     first, second = (next(p for p in places.find("asha", "korean", near="Adyar")["places"] if p["name"] == "Seoul Bowl") for _ in range(2))
     assert first["id"] == second["id"] and first["open_now"] is True and first["rating"] == 4.6
     assert not any(p["name"] == "Gone" for p in places.by_id.values())
+
+
+def test_a_failed_map_server_falls_back_to_the_next_then_to_an_old_copy(places, memory, monkeypatch):
+    asked = []
+
+    class Reply:
+        text = json.dumps(OSM)
+
+        def __init__(self, ok):
+            self.ok = ok
+
+        def raise_for_status(self):
+            if not self.ok:
+                raise requests.HTTPError("502 Bad Gateway")
+
+    monkeypatch.setattr(requests, "post", lambda url, **k: asked.append(url) or Reply(len(asked) > 1))
+    assert places.load_osm() is True and len(set(asked)) == 2
+    memory._run("UPDATE cache SET at='2020-01-01T00:00:00+00:00'")
+    monkeypatch.setattr(requests, "post", lambda url, **k: Reply(False))
+    assert places.load_osm() is False
+    assert places.osm_status == "ready" and "Pho Corner" in names(places.find("asha", "vietnamese"))
