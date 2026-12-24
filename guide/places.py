@@ -12,14 +12,18 @@ import json
 import logging
 import math
 import random
+import re
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from itertools import zip_longest
 from pathlib import Path
 
 import requests
 
+from . import mixer
 from .memory import Memory, ago, norm
 from .styles import STYLES
 
@@ -48,6 +52,22 @@ RELATED = {
     "momo": ("tibetan",), "steak": ("continental", "barbecue"), "hyderabadi": ("andhra",), "vietnamese": ("thai", "asian"),
 }
 FEW = 3
+ENOUGH = 4  # with this many of what they asked for left, no need for a twist
+INDIAN = {"south indian", "kerala", "north indian", "punjabi", "mughlai", "chettinad", "andhra", "kongu", "tiffin", "dosa", "udupi",
+          "biryani", "chaat", "hyderabadi", "bengali", "gujarati", "rajasthani", "maharashtrian", "north east indian"}
+TREATS = {"dessert", "ice cream", "sweets", "confectionery", "pastry", "bakery", "drinks", "snacks", "coffee", "bar"}  # not a meal
+# What we ask Google for. Reviews put a search in its dearest group, but so did "serves vegetarian food", which we always used.
+FIELDS = ("id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,"
+          "servesVegetarianFood,currentOpeningHours.openNow,currentOpeningHours.weekdayDescriptions,googleMapsUri,"
+          "businessStatus").split(",")
+RICH = "editorialSummary,photos.name,photos.authorAttributions".split(",")
+FEATURES = {"outdoorSeating": "outdoor seating", "goodForGroups": "good for groups", "goodForChildren": "good for children",
+            "liveMusic": "live music", "reservable": "takes bookings", "servesCoffee": "coffee", "servesBreakfast": "breakfast",
+            "servesDessert": "dessert", "servesBeer": "beer", "servesCocktails": "cocktails", "restroom": "restroom",
+            "allowsDogs": "dogs allowed", "delivery": "delivery"}
+ON_TOPIC = "contextualContents"  # reviews that fit the search words. Google calls this experimental.
+DEEP = ["reviews", "reviewSummary", "generativeSummary", "openingDate", "priceRange", "nationalPhoneNumber", "parkingOptions", *FEATURES]
+LANES = {"gem": "hidden gem: rated well by few people", "twist": "twist: fuses their taste with something new"}
 GOOGLE_MONTHLY = 6500  # searches, and photos, a month. Google gives 7,000 of each free in India.
 
 
@@ -55,6 +75,11 @@ def km(a, b) -> float:
     la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
     h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
     return 12742 * math.asin(math.sqrt(h))
+
+
+def shorten(text: str, size: int = 200) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= size else text[:size].rsplit(" ", 1)[0] + "…"
 
 
 def is_veg_diet(text: str) -> bool:
@@ -79,7 +104,7 @@ class Places:
         self.osm_status = "loading"
         self.osm_problems: list[str] = []
         self.google_problem = ""
-        self.google_basic = False  # a free demo key may refuse photos and other content from Google's users
+        self.google_fields = [FIELDS + RICH + DEEP + [ON_TOPIC], FIELDS + RICH + DEEP, FIELDS + RICH, FIELDS]  # a key may refuse some
         self.starter = [self._starter(p) for p in self.city["places"]]
         self.all: list[dict] = []
         self._install(self.starter)
@@ -218,33 +243,32 @@ class Places:
         return None, None
 
     # Google
-    def google(self, search: str, at, max_km: float, veg: bool, area: str = "") -> list[dict]:
-        fields = ("id,displayName,formattedAddress,location,rating,userRatingCount,priceLevel,primaryTypeDisplayName,"
-                  "servesVegetarianFood,currentOpeningHours.openNow,currentOpeningHours.weekdayDescriptions,"
-                  "editorialSummary,googleMapsUri,businessStatus,photos.name,photos.authorAttributions")
+    def google(self, search: str, at, max_km: float, veg: bool, area: str = "", newly_opened: bool = False) -> list[dict]:
+        city = self.city["city"]
+        search = " ".join(re.sub(rf"\b(?:all over|across|in|around)?\s*{re.escape(city)}\b", " ", search, flags=re.I).split()).strip(" ,")
         if veg and "veg" not in norm(search):
             search = f"vegetarian {search}"
         body = {
-            "textQuery": f"{search} in {area + ', ' if area else ''}{self.city['city']}",
+            "textQuery": f"{search} in {area + ', ' if area else ''}{city}",
             "pageSize": 20,
             "locationBias": {"circle": {"center": {"latitude": at[0], "longitude": at[1]},
                                         "radius": min(max_km, 50) * 1000.0}},
+            **({"includeFutureOpeningBusinesses": True} if newly_opened else {}),
         }
-        def ask():
-            wanted = [f for f in fields.split(",") if not (self.google_basic and f.startswith(("photos", "editorialSummary")))]
-            return requests.post(GOOGLE, json=body, timeout=8, headers={
-                "X-Goog-Api-Key": self.google_key, "X-Goog-FieldMask": ",".join("places." + f for f in wanted)})
-
-        r = ask()
-        if r.status_code in (400, 403) and not self.google_basic:
-            self.google_basic = True
-            r = ask()
-            self.google_basic = r.ok  # otherwise the key itself is the problem
+        while True:
+            fields = self.google_fields[0]
+            r = requests.post(GOOGLE, json=body, timeout=8, headers={
+                "X-Goog-Api-Key": self.google_key, "X-Goog-FieldMask": ",".join(f if f == ON_TOPIC else "places." + f for f in fields)})
+            if r.status_code not in (400, 403) or fields is self.google_fields[-1]:
+                break
+            self.google_fields = self.google_fields[1:]  # ask for less from now on
         self.google_problem = "" if r.ok else f"Google answered {r.status_code}: {r.text[:300]}"
         r.raise_for_status()
         out = []
-        for g in r.json().get("places", []):
-            if g.get("businessStatus", "OPERATIONAL") != "OPERATIONAL":
+        reply = r.json()
+        for g, on_topic in zip_longest(reply.get("places", []), reply.get(ON_TOPIC, [])[: len(reply.get("places", []))], fillvalue={}):
+            status = g.get("businessStatus", "OPERATIONAL")
+            if status != "OPERATIONAL" and not (newly_opened and status == "FUTURE_OPENING"):
                 continue
             where = [g["location"]["latitude"], g["location"]["longitude"]]
             area, name = self.nearest_area(where), g["displayName"]["text"]
@@ -260,6 +284,7 @@ class Places:
                 "hours": "; ".join(hours.get("weekdayDescriptions", [])) or None, "open_now": hours.get("openNow"),
                 "rating": g.get("rating"), "ratings": g.get("userRatingCount"), "url": g.get("googleMapsUri"),
                 "photo": next(iter(g.get("photos", [])), None), "source": "Google", "curated": False,
+                **self._deeper(g, on_topic),
             }
             with self._lock:
                 old = next((p for p in self.by_id.values() if p["key"] == fresh["key"]), None)
@@ -270,6 +295,67 @@ class Places:
                 else:
                     out.append(self._register(fresh))
         return out
+
+    @staticmethod
+    def _deeper(g: dict, on_topic: dict) -> dict:
+        """What people say about a place, and what it has."""
+        def read(rows):
+            return [{"text": x["text"]["text"], "rating": x.get("rating"), "when": x.get("relativePublishTimeDescription", ""),
+                     "at": x.get("publishTime", ""), "by": x.get("authorAttribution", {}).get("displayName", "")}
+                    for x in rows if x.get("text", {}).get("text")]
+
+        reviews = read(g.get("reviews", []))
+        quotes = [j["reviewJustification"]["highlightedText"]["text"] for j in on_topic.get("justifications", [])
+                  if j.get("reviewJustification", {}).get("highlightedText", {}).get("text")]
+        summary = g.get("reviewSummary", {}).get("text") or g.get("generativeSummary", {}).get("overview") or {}
+        low, high = (g.get("priceRange", {}).get(k, {}).get("units") for k in ("startPrice", "endPrice"))
+        has = {label: g[field] for field, label in FEATURES.items() if field in g}
+        if parking := g.get("parkingOptions"):
+            has["parking"] = any(parking.values())
+        opens = g.get("openingDate") or {}
+        recent = (datetime.now(timezone.utc) - timedelta(days=270)).isoformat()
+        looks_new = 0 < g.get("userRatingCount", 0) <= 80 and bool(reviews) and all(x["at"] > recent for x in reviews)
+        return {"reviews": reviews, "on_topic": read(on_topic.get("reviews", [])), "quote": next(iter(quotes), ""),
+                "summary": summary.get("text", ""), "phone": g.get("nationalPhoneNumber"), "has": has or None,
+                "price_range": [int(low), int(high) if high else None] if low else None,
+                "newness": "not open yet" + (f", opens {opens.get('month', '?')}/{opens['year']}" if opens.get("year") else "")
+                if g.get("businessStatus") == "FUTURE_OPENING" else "looks new: few reviews, all recent" if looks_new else ""}
+
+    def check(self, place: dict, question: str) -> dict:
+        """Everything known about one place that could answer a question, whatever the question is."""
+        about = []
+        if self.google_key and self.memory.count_use("google search", GOOGLE_MONTHLY):
+            try:  # Asking with their words brings back the reviews that mention them.
+                near = [g for g in self.google(f"{place['name']} {question}", place["at"], 3, False, place["area"])
+                        if self._same(g, place)]
+                if near:
+                    about = near[0].get("on_topic") or []
+                    if near[0] is not place:
+                        place.update({k: v for k, v in near[0].items() if v not in (None, "", []) and k not in
+                                      ("id", "key", "name", "area", "cuisines", "known_for", "veg", "source", "curated")})
+            except requests.RequestException as e:
+                log.warning("Google Places search failed: %s", type(e).__name__)
+        out = self.describe(place, None, {}, {}, None)
+        out.update({k: v for k, v in (("phone", place.get("phone")), ("google_summary", shorten(place.get("summary"), 600))) if v})
+        if has := place.get("has"):
+            out["has"] = [k for k, v in has.items() if v]
+            out["does_not_have"] = [k for k, v in has.items() if not v]
+        reviews = list({x["text"]: x for x in about + (place.get("reviews") or [])}.values())
+        out["reviews"] = [self._quote(x, 700) for x in reviews[:8]] or "none available"
+        return out
+
+    @staticmethod
+    def _same(a: dict, b: dict) -> bool:
+        one, two = norm(a["name"]), norm(b["name"])
+        return km(a["at"], b["at"]) < 3 and (one == two or f" {two} " in f" {one} " or f" {one} " in f" {two} ")
+
+    def _on_topic(self, p: dict) -> str:
+        """The line from a review that best fits what was searched for."""
+        return shorten(p.get("quote")) or next((self._quote(x) for x in p.get("on_topic") or []), "")
+
+    @staticmethod
+    def _quote(x: dict, size: int = 200) -> str:
+        return f"{shorten(x['text'], size)} ({x['rating']} stars, {x['when']})"
 
     def add_photos(self, places: list[dict]) -> None:
         """Turn Google's photo names into addresses the page can load. The key stays on this side."""
@@ -298,11 +384,19 @@ class Places:
         visits = self.memory.visits(person)
         been = [v for v in visits if v["status"] == "visited"]
         no = [v for v in visits if v["status"] == "turned down"]
+        likes = {w for f in facts if f["kind"] == "like" for w in (norm(f["value"]), *words(f["value"]))}
+        avoid = set()
+        for f in facts:
+            if f["kind"] == "dislike":  # "not much Indian food, prefers continental" says two things
+                against, _, instead = re.sub(r"\b(prefers?|but likes?|but loves?|rather)\b", "|", norm(f["value"])).partition("|")
+                avoid |= set(words(against))
+                likes |= set(words(instead))
         return {
             "veg": vegetarian or any(is_veg_diet(f["value"]) for f in facts if f["kind"] == "diet"),
             "non_veg": non_vegetarian,
             "dislikes": {norm(f["value"]) for f in facts if f["kind"] == "dislike"},
-            "likes": {w for f in facts if f["kind"] == "like" for w in words(f["value"])},
+            "avoid": avoid,
+            "likes": likes,
             "tried": {c for v in been for c in v["cuisines"].split(",") if c},
             "been": {v["place_key"]: v for v in been},
             "been_names": {norm(v["name"]) for v in been},  # another branch of the same place isn't new
@@ -310,17 +404,35 @@ class Places:
         }
 
     @staticmethod
+    def _avoids(p: dict, avoid: set[str], wanted: list[str]) -> bool:
+        """True for food they aren't keen on, unless it's what they just asked for."""
+        kinds = {w for c in p["cuisines"] if c not in wanted for w in (c, *c.split())}
+        if INDIAN & kinds:
+            kinds.add("indian")
+        return bool(kinds & avoid) and not (avoid & set(wanted))
+
+    def sparks(self, person: str, rng: random.Random | None = None) -> list[str]:
+        """Cuisines worth fusing with their taste today."""
+        taste = self._taste(person, False, False)
+        there = Counter(c for p in self.all for c in p["cuisines"])
+        return mixer.sparks({c for c, n in there.items() if n >= 2}, taste["likes"], taste["tried"], taste["avoid"], rng or random.Random(f"{person}{time.time() // 600}"))
+
+    @staticmethod
     def _allowed(p: dict, taste: dict, max_price: float | None = None) -> bool:
         if taste["veg"] and p["veg"] == "no" or taste["non_veg"] and p["veg"] == "only":
             return False
-        price = p["price_each"] or LEVEL_PRICE.get(p["price_level"])
+        price = p["price_each"] or (p.get("price_range") or [None])[0] or LEVEL_PRICE.get(
+            p["price_level"] or ("high" if "fine dining" in p["cuisines"] else None))
         if max_price and price and price > max_price:
             return False
         return p["key"] not in taste["no"] and not any(norm(c) in taste["dislikes"] for c in p["cuisines"])
 
     def find(self, person: str, query: str = "", google_search: str = "", near: str | None = None, here=None, max_km: float | None = None,
              vegetarian: bool = False, non_vegetarian: bool = False, max_price_each: float | None = None,
-             include_visited: bool = False, limit: int = 8) -> dict:
+             include_visited: bool = False, limit: int = 8, twist_search: str = "", adventure: str = "mix",
+             newly_opened: bool = False,
+             seen: frozenset[str] = frozenset()) -> dict:
+        """`seen` holds the names of places to leave out because they've been on the screen already."""
         if any(w in ("veg", "vegetarian") for w in norm(query).split()):
             vegetarian, non_vegetarian = vegetarian or is_veg_diet(query), non_vegetarian or not is_veg_diet(query)
         taste = self._taste(person, vegetarian, non_vegetarian)
@@ -332,69 +444,107 @@ class Places:
         origin = at or self.city["center"]
         reach = max_km or (6 if at else 40)
 
-        pool, ids = list(self.all), set()
-        if self.google_key and self.memory.count_use("google search", GOOGLE_MONTHLY):
+        # Two searches at once: what they asked for, and that fused with something new. In tests, a twist helped when they
+        # were open to ideas, and got in the way when they had asked for one kind of food, unless that was running out.
+        specific = bool(words(query)) and adventure != "surprise"
+        if adventure == "safe" or (specific and not seen):
+            twist_search = ""
+        search = google_search.strip() or f"{query} restaurants".strip()
+        area = label if label in self.areas else ""
+        jobs = [q for q in (search, twist_search.strip())
+                if q and self.google_key and self.memory.count_use("google search", GOOGLE_MONTHLY)]
+
+        def ask_google(q):
             try:
-                search = google_search.strip() or f"{query} restaurants".strip()
-                area = label if label in self.areas else ""
-                found = self.google(search, origin, reach, veg, area)
-                ids = {id(p) for p in found}
-                pool = found + [p for p in pool if id(p) not in ids]
+                return self.google(q, origin, reach, veg, area, newly_opened)
             except requests.RequestException as e:
                 log.warning("Google Places search failed: %s", type(e).__name__)
-        wanted = self._wanted(query, pool)
+                return []
 
-        rng = random.Random(f"{person}{date.today()}{query}")
-        hidden, scored = [], []
+        with ThreadPoolExecutor(2) as threads:
+            asked, twist = (list(threads.map(ask_google, jobs)) + [[], []])[:2]
+        rank = {p["key"]: i for i, p in enumerate(asked)}
+        on_google = {p["key"] for p in asked + twist}
+        twists = {p["key"] for p in twist} - set(rank)
+        found = list({p["key"]: p for p in asked + twist}.values())
+        ids = {id(p) for p in found}
+        pool = found + [p for p in self.all if id(p) not in ids]
+        wanted = self._wanted(query, pool)
+        # Our own list can offer a twist too: a place with the new cuisine named in the phrase.
+        kinds = {c for p in pool for c in p["cuisines"]}
+        fused = {w for w in self._wanted(twist_search, pool) if w in kinds and w not in wanted and w != "cafe"}
+
+
+        rng = random.Random(f"{person}{date.today()}{query}{len(seen)}")
+        hidden, shown_before, scored = [], 0, []
         for p in pool:
             if not self._allowed(p, taste, max_price_each):
                 continue
             match, direct = self._match(p, wanted)
-            if wanted and id(p) in ids and not direct:
+            if p["key"] in rank or p["key"] in twists:
                 # Google searches menus and reviews too, so trust it even if the name doesn't say so.
-                match, direct = 0.8, True
-            if wanted and not match:
+                match, direct = max(match, 1 if p["key"] in rank else 0.9), True
+            is_twist = p["key"] in twists or (not match and bool(fused & set(p["cuisines"])))
+            if is_twist and p["key"] not in twists:
+                match, direct = 0.9, True
+            if wanted and not match or is_twist and veg and p["veg"] == "unknown":
                 continue
             distance = km(origin, p["at"])
             if not include_visited and (p["key"] in been or norm(p["name"]) in taste["been_names"]):
                 if distance <= reach:
                     hidden.append(p["name"])
                 continue
-            score = match * 3 + rng.random() - (0 if direct else 4)
-            score += 1.5 if p["curated"] else 0
-            score += (p.get("rating") or 0) / 2.5
+            if norm(p["name"]) in seen:  # another branch of the same place isn't new either
+                shown_before += 1
+                continue
+            score = match * 3 - (0 if direct else 4)
+            score += 1.5 * (1 - rank[p["key"]] / 20) if p["key"] in rank else 0
+            score += 3 if newly_opened and p.get("newness") else 0
+            score += 1 if p["curated"] else 0
+            score += mixer.quality(p)
             score += 0.5 if p["cuisines"] else -1
             score -= distance / (4 if at else 40)
             score -= 2.5 if p["key"] in suggested else 0
+            score -= 3 if self._avoids(p, taste["avoid"], wanted) else 0
+            score -= 1.5 if not wanted and p["cuisines"] and set(p["cuisines"]) <= TREATS else 0
             score -= 0.8 if veg and p["veg"] == "unknown" else 0
-            score -= 0.3 if max_price_each and not (p["price_each"] or p["price_level"]) else 0
-            familiar = any(c in taste["tried"] or set(words(c)) & taste["likes"] for c in p["cuisines"])
-            scored.append((score, familiar, distance, p, direct))
-        if sum(s[4] for s in scored) >= FEW:
-            scored = [s for s in scored if s[4]]
-        scored.sort(key=lambda s: -s[0])
-        inside = [s for s in scored if s[2] <= reach]
+            score -= 2.5 if max_price_each and not (p["price_each"] or p["price_level"] or p.get("price_range")) else 0
+            score += 3 if include_visited and p["key"] in been else 0
+            familiar = any(c in taste["tried"] or c in taste["likes"] or set(words(c)) & taste["likes"] for c in p["cuisines"])
+            scored.append({"score": score, "familiar": familiar, "distance": distance, "place": p, "direct": direct,
+                           "twist": is_twist})
+        if sum(s["direct"] for s in scored) >= FEW:
+            scored = [s for s in scored if s["direct"]]
+        inside = [s for s in scored if s["distance"] <= reach]
         # Better to offer something further away, and say so, than next to nothing.
         widened = len(inside) < FEW and len(scored) > len(inside)
         if not widened:
             scored = inside
 
-        # Without this, someone who likes dosa would only ever be shown dosa.
-        close = [s for s in scored if s[1]]
-        fresh = [s for s in scored if not s[1]]
-        n_fresh = min(len(fresh), max(limit // 2, limit - len(close)))
-        chosen = sorted(close[: limit - n_fresh] + fresh[:n_fresh], key=lambda s: -s[0])
+        best: dict[str, dict] = {}  # one branch of each place is enough
+        for s in sorted(scored, key=lambda s: -s["score"]):
+            best.setdefault(norm(s["place"]["name"]), s)
+        scored = list(best.values())
+
         knows_taste = bool(taste["tried"] or taste["likes"])
-        direct = sum(s[4] for s in scored)
+        if specific and sum(not s["twist"] for s in scored) >= ENOUGH:
+            scored = [s for s in scored if not s["twist"]]
+        chosen = mixer.mix(scored, limit, adventure, knows_taste, rng)
+        direct = sum(s["direct"] for s in scored)
         few = direct < FEW
         return {
             "searched_around": label or f"all of {self.city['city']}",
             **({"area_not_recognised": near} if unknown_area else {}),
             **({"widened": f"Only {len(inside)} within {reach:g} km, so this covers the whole city. Say it's further."} if widened else {}),
             "distance_is": "straight line" if at else "not given, because no starting point is known",
-            "places": [self.describe(p, d if at else None, been, suggested,
-                                     ("close to their taste" if f else "new for them") if knows_taste else None, price_cap=max_price_each)
-                       for _, f, d, p, _ in chosen],
+            "places": [{**self.describe(s["place"], s["distance"] if at else None, been, suggested,
+                                        ("close to their taste" if s["familiar"] else "new for them") if knows_taste else None,
+                                        price_cap=max_price_each),
+                        **({"lane": LANES[s["lane"]]} if s["lane"] in LANES else {}),
+                        **({"reviewers_say": say} if (say := self._on_topic(s["place"])) and s["place"]["key"] in on_google else {}),
+                        **({"google_summary": shorten(s["place"]["summary"], 220)} if s["place"].get("summary") else {})}
+                       for s in chosen],
+            **({"left_out_because_shown_before": shown_before} if shown_before else {}),
             "total_matches": len(scored),
             **({"only_similar": f"{len(scored) - direct} of these aren't really that, just the nearest thing."} if direct < len(scored) else {}),
             "left_out_because_visited": hidden[:10],
@@ -411,7 +561,7 @@ class Places:
                 and (not (at and max_km) or km(at, p["at"]) <= max_km)]
         out = []
         for s in STYLES:
-            count = sum(any(c in s.cuisines for c in p["cuisines"]) for p in pool)
+            count = len({norm(p["name"]) for p in pool if any(c in s.cuisines for c in p["cuisines"])})
             if count >= FEW:
                 known = any(c in taste["tried"] or set(words(c)) & taste["likes"] for c in s.cuisines)
                 out.append({"label": s.label, "art": s.art, "count": count, "known": known})
@@ -469,13 +619,16 @@ class Places:
         d["vegetarian"] = {"only": "pure veg", "yes": "has veg options", "no": "mostly non-veg"}.get(p["veg"], "not known")
         if p["price_each"]:
             d["price_each"] = f"around ₹{p['price_each']}"
+        elif p.get("price_range"):
+            low, high = p["price_range"]
+            d["price_each"] = f"₹{low} to ₹{high}" if high else f"from ₹{low}"
         elif p["price_level"]:
             d["price"] = {"low": "cheap", "mid": "mid-range", "high": "expensive"}[p["price_level"]]
         elif price_cap:
             d["price"] = "not known"
         d["hours"] = p["hours"] or "not known"
-        for k in ("open_now", "rating"):
-            if p.get(k) is not None:
+        for k in ("open_now", "rating", "ratings", "newness"):
+            if p.get(k) not in (None, ""):
                 d[k] = p[k]
         if taste:
             d["for_them"] = taste

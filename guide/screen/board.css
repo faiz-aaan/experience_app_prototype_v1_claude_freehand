@@ -14,6 +14,7 @@ button,a{font:inherit;color:inherit}button{cursor:pointer}
 .what{display:flex;flex-direction:column;gap:2px;flex:1}
 .name{font-size:1.28rem;line-height:1.15;font-weight:600;letter-spacing:-.025em}
 .name em{display:inline-block;margin-inline-end:4px;margin-inline-start:10px;padding:4px 10px;border-radius:99px;background:var(--ink);color:#fff;font-size:.8rem;line-height:1.1;font-style:normal;letter-spacing:0;vertical-align:.18em}
+.name .lane{background:#d2e85a;color:var(--ink)}
 .line{color:var(--soft);font-size:.95rem}
 .stars{color:var(--ink);font-weight:600}
 .why{margin-top:3px}

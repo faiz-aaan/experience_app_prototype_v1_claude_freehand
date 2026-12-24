@@ -12,7 +12,7 @@ class Style(NamedTuple):
 
 
 STYLES = [
-    Style("Burgers", "burger", ("burgers", "burger", "american", "sandwiches", "sandwich", "hot dog")),
+    Style("Burgers", "burger", ("burgers", "burger", "hamburger", "american", "sandwiches", "sandwich", "hot dog")),
     Style("Biryani", "biryani", ("biryani",)),
     Style("Fiery Chettinad and Andhra", "chilli", ("chettinad", "andhra", "kongu")),
     Style("Punjabi and tandoor", "tandoor", ("punjabi", "north indian", "mughlai", "kebab")),

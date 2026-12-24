@@ -24,11 +24,13 @@ def _tool(e: dict, places: Places) -> str:
         return f"{name} failed ({_args(args)}): {result['error']}"
     if name == "find_places":
         found = "; ".join(
-            f"{p['name']} in {p['area']}" + (f" ({p['for_them']})" if p.get("for_them") else "") for p in result["places"])
+            f"{p['name']} in {p['area']}" + (f" ({note})" if (note := ", ".join(filter(None, [p.get("for_them"), p.get("lane", "").split(":")[0]]))) else "") for p in result["places"])
         line = (f"Searched ({_args(args)}) around {result['searched_around']}. {result['total_matches']} matched. "
                 f"Offered to the AI: {found or 'nothing'}.")
         if result.get("widened"):
             line += " Looked beyond the area, because it had too few."
+        if result.get("left_out_because_shown_before"):
+            line += f" Left out {result['left_out_because_shown_before']} already shown."
         if result["left_out_because_visited"]:
             line += f" Left out as already visited: {', '.join(result['left_out_because_visited'])}."
         return line
@@ -39,6 +41,11 @@ def _tool(e: dict, places: Places) -> str:
         names = [f"{places.by_id[i['place_id']]['name'] if i['place_id'] in places.by_id else i['place_id']}: {i['why']}"
                  for i in args.get("items", [])]
         return f"Put on screen ({args['kind']}) {args.get('title', '')}: {'; '.join(names + list(args.get('lines', [])))}".rstrip(": ")
+    if name == "check_place":
+        found = "; ".join(f"{p['name']} ({p.get('reviews_used', 0)} reviews read)" for p in result["places"])
+        return f"Looked closer at {found}. Question: {args['question']}"
+    if name == "search_web":
+        return f"Searched the web ({args['question']}). Sites: {', '.join(result['sites']) or 'none named'}. Notes: {result['notes']}"
     if name == "log_visit":
         return f"Saved a visit ({_args({**args, 'place': result['place']})})"
     return f"{name} ({_args(args)})"

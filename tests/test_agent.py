@@ -184,3 +184,82 @@ def test_tapping_a_place_is_remembered(claude, memory, guide, ask):
     assert {(v["name"], v["status"]) for v in memory.visits("asha")} == {(first["name"], "turned down"), (second["name"], "planned")}
     assert first["name"] not in [p["name"] for p in guide.places.find("asha", limit=200)["places"]]
     assert guide.tap("going", place_id="p99999") is None
+
+
+def listed(guide):
+    return {i["place"]["name"] for i in guide.screen["items"]}
+
+
+def test_more_brings_only_new_places(claude, guide, ask):
+    find = ("find_places", {"say_first": "Hm.", "query": "burgers"})
+    claude.script = [[find], ["Here."], [find], ["More."], [find], ["Same again."]]
+    ask("burgers please")
+    first = listed(guide)
+    ask("any other options?")  # the AI forgot to set `more`
+    second = listed(guide)
+    assert not first & second
+    ask("show me the burgers again")
+    assert first & listed(guide)
+
+
+def test_looks_closer_at_a_place(claude, guide, ask):
+    def check(body):
+        ids = [p["id"] for p in json.loads(body["messages"][-1]["content"][0]["content"])["places"][:2]]
+        return [("check_place", {"say_first": "Let me see.", "place_ids": ids, "question": "parking"})]
+    claude.script = [[("find_places", {"say_first": "Hm.", "query": "cafe"})], check, ["Can't tell."]]
+    ask("a cafe with parking?")
+    assert len(tool_results(claude.requests[2])[0]["places"]) == 2
+    claude.script = [[("check_place", {"say_first": "Hm.", "place_ids": ["p9999"], "question": "x"})], ["No."]]
+    ask("and that one?")
+    assert "error" in tool_results(claude.requests[-1])[0]
+
+
+def web_reply(monkeypatch, content="Cafe X opened in Adyar.", fail=False):
+    import requests
+    sent = []
+
+    class Reply:
+        status_code = 402
+
+        def raise_for_status(self):
+            if fail:
+                raise requests.HTTPError("no", response=self)
+
+        def json(self):
+            return {"choices": [{"message": {"content": content, "annotations": [
+                {"type": "url_citation", "url_citation": {"url": "https://www.example.com/a"}}]}}], "usage": {"cost": 0.0075}}
+
+    monkeypatch.setattr(requests, "post", lambda url, **k: sent.append((url, k)) or Reply())
+    return sent
+
+
+WEB = ("search_web", {"say_first": "Let me look.", "question": "What cafes opened lately in Adyar?"})
+
+
+def test_web_search_is_counted_and_used_once_a_turn(claude, guide, memory, ask, monkeypatch):
+    sent = web_reply(monkeypatch)
+    claude.script = [[WEB], [WEB], ["Cafe X, says one site."]]
+    before = memory.spent()
+    ask("what's new?")
+    assert tool_results(claude.requests[1])[0]["sites"] == ["example.com"]
+    assert "error" in tool_results(claude.requests[2])[0] and len(sent) == 1
+    assert memory.spent() - before > 0.0075 and sent[0][0].endswith("/v1/chat/completions")
+    assert "Searched the web" in report(memory, "asha", guide.settings, guide.places)
+
+
+def test_a_failed_web_search_is_admitted(claude, guide, ask, monkeypatch):
+    web_reply(monkeypatch, fail=True)
+    claude.script = [[WEB], ["I couldn't look that up."]]
+    assert ask("what's new?").sentences[-1] == "I couldn't look that up."
+    assert "402" in tool_results(claude.requests[1])[0]["error"]
+
+
+def test_reviews_are_not_saved_in_the_record(claude, guide, memory, ask, monkeypatch):
+    monkeypatch.setattr(guide.places, "check", lambda p, q: {"name": p["name"], "reviews": ["SECRET WORDS (5 stars, today)"]})
+
+    def check(body):
+        return [("check_place", {"say_first": "Hm.", "place_ids": [json.loads(body["messages"][-1]["content"][0]["content"])["places"][0]["id"]], "question": "x"})]
+    claude.script = [[("find_places", {"say_first": "Hm.", "query": "cafe"})], check, ["Fine."]]
+    ask("tell me about a cafe")
+    assert "SECRET" in json.dumps(claude.requests[2]["body"]) and "SECRET" not in json.dumps(memory.events("asha"))
+    assert "1 reviews read" in report(memory, "asha", guide.settings, guide.places)

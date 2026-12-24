@@ -1,9 +1,11 @@
 import json
+import random
 
 import pytest
 import requests
 
 from guide.config import ROOT
+from guide.memory import norm
 from guide.places import is_veg_diet
 
 
@@ -156,7 +158,8 @@ def test_a_failed_map_server_falls_back_to_the_next_then_to_an_old_copy(places, 
 
 def test_the_requests_that_failed_in_a_real_chat(places):
     burgers = places.find("asha", "burgers", near="T Nagar")
-    assert len(burgers["places"]) == 8 and all("burgers" in p["cuisines"] for p in burgers["places"])
+    assert len(burgers["places"]) == 8 and all("burgers" in p["cuisines"] for p in burgers["places"][:7])
+    assert len(set(names(burgers))) == 8  # one branch of each
     assert len(places.find("asha", "punjabi cuisine", near="T Nagar")["places"]) >= 4
     punjabi = places.find("asha", "punjabi cuisine", near="Chennai")
     assert len(punjabi["places"]) == 8 and all("punjabi" in p["cuisines"] for p in punjabi["places"])
@@ -234,9 +237,8 @@ def test_a_demo_key_works_without_photos(places, monkeypatch):
     places.google_key = "demo"
     for _ in range(2):
         assert "Seoul Bowl" in names(places.find("asha", "seoul"))
-    assert len(asked) == 3 and not places.google_problem
+    assert len(asked) == 5 and not places.google_problem
     monkeypatch.setattr(requests, "post", lambda *a, **k: Reply(False))
-    places.google_basic = False
     assert places.find("asha", "burgers")["places"] and "403" in places.google_problem
 
 
@@ -266,3 +268,146 @@ def test_google_gets_a_full_search_phrase(places, monkeypatch, search, expected)
     places.google_key = "k"
     places.find("asha", **search)
     assert sent[0] == expected
+
+
+def google_place(name, at=(13.0067, 80.257), **extra):
+    return {"displayName": {"text": name}, "location": {"latitude": at[0], "longitude": at[1]},
+            "primaryTypeDisplayName": {"text": "Cafe"}, **extra}
+
+
+def review(text, when="2 weeks ago", at="2099-01-01T00:00:00Z"):
+    return {"text": {"text": text}, "rating": 5, "relativePublishTimeDescription": when, "publishTime": at,
+            "authorAttribution": {"displayName": "A Reviewer"}}
+
+
+@pytest.fixture
+def google(places, monkeypatch):
+    """A stand-in for Google. Tests fill in `answers`: a function from the search body to the reply."""
+    class Google:
+        answers, asked = staticmethod(lambda body: {"places": []}), []
+
+    class Reply:
+        ok, status_code = True, 200
+
+        def __init__(self, body):
+            self.json = lambda: body
+
+        def raise_for_status(self):
+            pass
+
+    def post(*a, json, headers, **k):
+        Google.asked.append((json, headers["X-Goog-FieldMask"]))
+        return Reply(Google.answers(json))
+
+    Google.asked = []
+    monkeypatch.setattr(requests, "post", post)
+    places.google_key = "k"
+    return Google
+
+
+def test_the_reviews_that_fit_the_search_come_back(places, google):
+    google.answers = lambda body: {
+        "places": [google_place("Gone", businessStatus="CLOSED_PERMANENTLY"), google_place("Quiet Beans", rating=4.6, userRatingCount=900)],
+        "contextualContents": [{"reviews": [review("Wrong place")]}, {"reviews": [review("I work here for hours")]}]}
+    found = next(p for p in places.find("asha", "cafe", google_search="cafes to work from")["places"] if p["name"] == "Quiet Beans")
+    assert "I work here for hours" in found["reviewers_say"] and "Wrong place" not in str(found)
+
+
+def test_checking_a_place_asks_google_with_the_question(places, google):
+    google.answers = lambda body: {"places": [google_place(
+        "Quiet Beans", reviews=[review("Lovely cake", "a year ago")], priceRange={"startPrice": {"units": "400"}, "endPrice": {"units": "1600"}},
+        outdoorSeating=True, restroom=False, reviewSummary={"text": {"text": "People like the cake."}})],
+        "contextualContents": [{"reviews": [review("Ample parking behind")]}]}
+    place = places.google("cafe", [13.0067, 80.257], 6, False)[0]
+    facts = places.check(place, "parking")
+    assert google.asked[-1][0]["textQuery"].startswith("Quiet Beans parking")
+    assert "Ample parking" in facts["reviews"][0] and "a year ago" in facts["reviews"][1]
+    assert facts["price_each"] == "₹400 to ₹1600" and facts["has"] == ["outdoor seating"] and facts["does_not_have"] == ["restroom"]
+
+
+def test_checking_works_without_google(places):
+    facts = places.check(places.resolve("Double Roti"), "is it loud")
+    assert facts["reviews"] == "none available" and facts["cuisines"]
+
+
+def test_new_and_upcoming_places(places, google):
+    google.answers = lambda body: {"places": [
+        google_place("Old Hand", userRatingCount=2000, reviews=[review("ok")]),
+        google_place("Fresh Cup", userRatingCount=12, reviews=[review("Just opened!")]),
+        google_place("Quiet Oldie", userRatingCount=12, reviews=[review("ok", at="2019-01-01T00:00:00Z")]),
+        google_place("Next Month", businessStatus="FUTURE_OPENING", openingDate={"year": 2027, "month": 1})]}
+    found = {p["name"]: p.get("newness") for p in places.find("asha", "cafe", newly_opened=True, limit=40)["places"]}
+    assert "looks new" in found["Fresh Cup"] and "opens 1/2027" in found["Next Month"]
+    assert not found.get("Old Hand") and not found.get("Quiet Oldie")
+    assert google.asked[0][0]["includeFutureOpeningBusinesses"]
+    google.answers = lambda body: {"places": [google_place("Later", businessStatus="FUTURE_OPENING")]}
+    assert "Later" not in names(places.find("asha", "cafe", google_search="later", limit=60))
+
+
+def test_the_city_is_named_once(places, google):
+    places.find("asha", "cafe", google_search="hidden gem cafes all over Chennai")
+    assert google.asked[0][0]["textQuery"] == "hidden gem cafes in Chennai"
+
+
+def test_places_already_shown_stay_away(places):
+    first = places.find("asha", "burgers")
+    again = places.find("asha", "burgers", seen=frozenset(map(norm, names(first))))
+    assert again["places"] and not set(names(first)) & set(names(again))
+
+
+def test_not_much_indian_food_is_understood(memory, places):
+    memory.remember("asha", "dislike", "not much Indian food, prefers continental")
+    top = places.find("asha", "")["places"]
+    assert not any({"south indian", "north indian", "indian", "biryani"} & set(p["cuisines"]) for p in top)
+    assert all("biryani" in p["cuisines"] for p in places.find("asha", "biryani")["places"])
+
+
+def test_a_rating_from_many_people_counts_for_more():
+    from guide.mixer import quality
+    assert quality({"rating": 4.6, "ratings": 2000}) > quality({"rating": 5.0, "ratings": 3}) > quality({"rating": 3.6, "ratings": 900})
+
+
+def kinds(places, result):
+    return {p["name"]: places.by_id[p["id"]]["cuisines"] for p in result["places"]}
+
+
+def test_a_twist_waits_until_they_are_open_to_ideas(places, google):
+    twist = dict(google_search="burger places", twist_search="korean burger places")
+    places.find("asha", "burgers", **twist)
+    assert len(google.asked) == 1  # one kind of food, first ask: stay with it
+    google.asked.clear()
+    places.find("asha", "", google_search="fun restaurants", twist_search="korean restaurants")
+    assert [a[0]["textQuery"] for a in google.asked] == ["fun restaurants in Chennai", "korean restaurants in Chennai"]
+    google.asked.clear()
+    places.find("asha", "", google_search="fun restaurants", twist_search="korean restaurants", adventure="safe")
+    assert len(google.asked) == 1
+
+
+def test_a_twist_never_takes_over(memory, places):
+    memory.remember("asha", "like", "seafood")
+    seafood = places.find("asha", "seafood", limit=50)
+    seen = frozenset(norm(n) for n in names(seafood)[1:])  # one left
+    after = kinds(places, places.find("asha", "seafood", twist_search="italian seafood", seen=seen))
+    assert 1 <= sum("seafood" not in c for c in after.values()) <= 2
+    open_ended = places.find("asha", "", twist_search="korean restaurants")
+    assert 1 <= sum("twist" in p.get("lane", "") for p in open_ended["places"]) <= 2
+
+
+def test_a_twist_respects_a_vegetarian(memory, places):
+    memory.remember("asha", "diet", "vegetarian")
+    for p in places.find("asha", "", twist_search="korean restaurants")["places"]:
+        assert "twist" not in p.get("lane", "") or places.by_id[p["id"]]["veg"] in ("yes", "only")
+
+
+def test_hidden_gems_are_marked(places, google):
+    google.answers = lambda body: {"places": [google_place(f"Famous {i}", rating=4.7, userRatingCount=5000) for i in range(12)]
+                                   + [google_place("Tiny Gem", rating=4.5, userRatingCount=90)]}
+    found = {p["name"]: p.get("lane", "") for p in places.find("asha", "", google_search="cafes")["places"]}
+    assert "hidden gem" in found["Tiny Gem"]
+
+
+def test_sparks_are_near_their_taste_but_new(memory, places):
+    memory.remember("asha", "like", "korean")
+    drawn = {s for i in range(30) for s in places.sparks("asha", random.Random(i))}
+    assert drawn and drawn <= {"japanese", "vietnamese", "mexican", "chinese"}
+    assert len(places.sparks("someone new")) == 3

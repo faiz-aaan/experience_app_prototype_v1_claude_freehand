@@ -43,7 +43,8 @@ const VIEWS = {
       const row = el("button", { type: "button", className: "row" },
         picture(item, "small"),
         el("span", { className: "what" },
-          el("span", { className: "name" }, item.name, item.pick ? el("em", { textContent: "My pick" }) : null),
+          el("span", { className: "name" }, item.name, item.pick ? el("em", { textContent: "My pick" }) : null,
+            item.lane ? el("em", { className: "lane", textContent: item.lane }) : null),
           line(rating(item), item.price, item.kind),
           line(item.area, item.km && `${item.km} km`, item.veg, item.open),
           item.why ? el("span", { className: "why", textContent: item.why }) : null));

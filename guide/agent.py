@@ -7,20 +7,24 @@ import logging
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import anthropic
+import requests
 
-from . import prompt
+from . import prompt, web
 from .config import Settings
 from .memory import KINDS, Memory, norm
+from .mixer import ADVENTURE
 from .places import Places
 from .styles import LABELS
 
 log = logging.getLogger(__name__)
 
 MAX_STEPS = 6
+MORE = re.compile(r"\b(more|others?|another|else|different|new(ly)?|hidden)\b", re.I)
 MAX_HISTORY_CHARS = 120_000  # past this, start afresh from memory to keep requests cheap
 
 _text = {"type": "string"}
@@ -36,7 +40,7 @@ TOOLS = [
     _tool("find_places",
           "Search real food places in the city. It already leaves out places this person has been to, breaks their "
           "diet rule, or offers a cuisine they dislike, and it mixes places near their taste with new ones. The results "
-          "appear on their screen as a list with pictures, for them to choose from.",
+          "appear on their screen as a list with pictures, for them to choose from. If they name two areas, call it once for each.",
           {
               "say_first": {**_text, "description": "A few natural words to say aloud while you look, such as "
                             "'Hmm, let me think of somewhere near Adyar.' Vary it."},
@@ -46,14 +50,38 @@ TOOLS = [
               "google_search": {**_text, "description": "The same wish as you would type it into Google Maps, such as "
                                 "'authentic non-veg Punjabi restaurants' or 'quiet cafes good for working'. Moods and "
                                 "occasions belong here. Leave out the area, the city and anything private about them."},
+              "twist_search": {**_text, "description": "A second Google Maps phrase that keeps what they need but fuses their "
+                               "taste with something new, such as 'Japanese cafes good for working' for someone who likes "
+                               "continental. Take the idea from the sparks in <now>. Fill it in whenever they're open to "
+                               "ideas or ask for more."},
+              "adventure": {"type": "string", "enum": list(ADVENTURE), "description": "safe: just what they asked for. mix: the "
+                            "usual. surprise: they want something different, hidden or unexpected."},
+              "more": {"type": "boolean", "description": "True when they want more, other or different places. Leaves out every "
+                       "place already shown in this conversation."},
               "title": {**_text, "description": "A heading for the list, two to four words, such as 'Burgers in Chennai'."},
               "near": {**_text, "description": "An area or a place name, or 'me' for where they are now. Leave out if unknown, or if they say distance doesn't matter."},
               "max_km": {"type": "number", "description": "How far they'd go from there. Defaults to 6."},
               "vegetarian": {"type": "boolean", "description": "True if anyone eating needs vegetarian food."},
               "non_vegetarian": {"type": "boolean", "description": "True if they asked for non-veg. Leaves out pure veg places."},
               "max_price_each": {"type": "number", "description": "The most each person wants to pay, in rupees."},
+              "newly_opened": {"type": "boolean", "description": "True if they want places that opened lately or are about to."},
               "include_visited": {"type": "boolean", "description": "True only if they want to go back somewhere."},
           }, ["say_first", "query"]),
+    _tool("check_place",
+          "Look closer at places you already found, to answer any question about them or to compare them. Gives their "
+          "details and dated reviews from Google. You read those and work out the answer.",
+          {
+              "say_first": {**_text, "description": "A few natural words to say while you look, such as 'Let me see what people say.'"},
+              "place_ids": {"type": "array", "items": _text, "description": "One to four ids from find_places."},
+              "question": {**_text, "description": "What they want to know, in the few plain words a reviewer would use."},
+          }, ["say_first", "place_ids", "question"]),
+    _tool("search_web",
+          "Search the open web. It is slower and costs a little, so use it only for what the other tools can't tell you: what has "
+          "newly opened, food events, what people are talking about, or a detail reviewers didn't mention that matters.",
+          {
+              "say_first": {**_text, "description": "A few natural words to say while you look."},
+              "question": {**_text, "description": "A full question with the area or place name. Nothing private about the person."},
+          }, ["say_first", "question"]),
     _tool("offer_styles",
           "Put picture cards of kinds of food on the screen, so they can tap the ones they fancy. Every card has real "
           "places behind it. Use it when you can't suggest well: they want something different but can't say what, a search "
@@ -78,7 +106,8 @@ TOOLS = [
               "lines": {"type": "array", "items": _text, "description": "For note."},
           }, ["kind"]),
     _tool("remember", "Save one lasting fact about this person.",
-          {"kind": {"type": "string", "enum": KINDS}, "value": {**_text, "description": "Short, such as 'vegetarian' or 'filter coffee'."}},
+          {"kind": {"type": "string", "enum": KINDS}, "value": {**_text, "description": "One thing only, one to three words, such as "
+                    "'non-veg', 'continental' or 'filter coffee'. Save a like and a dislike as two facts."}},
           ["kind", "value"]),
     _tool("forget", "Delete a saved fact that is wrong or that they want removed.",
           {"fact_id": {"type": "integer", "description": "The number in brackets beside the fact."}}, ["fact_id"]),
@@ -117,6 +146,18 @@ def check(value, schema, where="input") -> str | None:
     return None
 
 
+def _for_record(result: dict) -> dict:
+    """Leave Google's reviews out of the saved record: they aren't ours to keep. Say only how many there were."""
+    if "places" not in result:
+        return result
+    kept = []
+    for p in result["places"]:
+        about = p.get("reviews")
+        kept.append({k: v for k, v in p.items() if k not in ("reviewers_say", "reviews", "google_summary")}
+                    | ({"reviews_used": len(about) if isinstance(about, list) else 0} if about else {}))
+    return {**result, "places": kept}
+
+
 def speakable(text: str) -> str:
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = re.sub(r"[*_`#>|]+", "", text)
@@ -133,6 +174,9 @@ class Turn:
         self.cancelled = False
         self.listed = False  # a search in this turn already put a list on the screen
         self.stuck = False  # the last search found nothing
+        self.wants_more = False  # they asked for something other than what they've seen
+        self.seen: frozenset[str] = frozenset()  # places shown before this turn
+        self.searched_web = False
         self.cost = 0.0
         self._buffer = ""
         self._began = time.monotonic()
@@ -173,6 +217,7 @@ class Guide:
         self.turn: Turn | None = None
         self.messages: list[dict] = []
         self.system = ""
+        self._shown: set[str] = set()  # names of every place that has been on the screen
         self._found: set[str] = set()  # ids that searches returned in this conversation
         self._thread: threading.Thread | None = None
         self._count = 0
@@ -190,6 +235,8 @@ class Guide:
         self._note("said" if text else "opened", text=text, language=self.language, **how)
         self._count += 1
         self.turn = turn = Turn(self._count)
+        turn.seen = frozenset(self._shown)
+        turn.wants_more = bool(text and how.get("how") != "tapped" and MORE.search(text))
         self._thread = threading.Thread(target=self._answer, args=(turn, text), daemon=True)
         self._thread.start()
         return turn
@@ -317,7 +364,7 @@ class Guide:
         where = f"near {self.places.nearest_area(self.here)}" if self.here else "not shared"
         on_screen = self.screen["title"] or self.screen["kind"] if self.screen else "nothing"
         return (f"<now>{t:%A %d %B %Y, %I:%M %p}. Their location: {where}. On the screen: {on_screen}. "
-                f"They are speaking {self.language}.</now>\n")
+                f"They are speaking {self.language}. Sparks for a twist: {', '.join(self.places.sparks(self.person))}.</now>\n")
 
     def _loop(self, turn: Turn, added: list[dict]) -> None:
         for step in range(MAX_STEPS):
@@ -341,7 +388,7 @@ class Guide:
             results = []
             for call in calls:
                 body, failed = self._use(turn, call.name, call.input)
-                self._note("tool", name=call.name, input=call.input, result=body)
+                self._note("tool", name=call.name, input=call.input, result=_for_record(body))
                 results.append({"type": "tool_result", "tool_use_id": call.id, "is_error": failed,
                                 "content": json.dumps(body, ensure_ascii=False)})
             added.append({"role": "user", "content": results})
@@ -390,16 +437,17 @@ class Guide:
             return {"error": "That didn't work. Carry on without it."}, True
         return result, "error" in result
 
-    def _do_find_places(self, turn: Turn, say_first: str = "", title: str = "", **search) -> dict:
+    def _do_find_places(self, turn: Turn, say_first: str = "", title: str = "", more: bool = False, **search) -> dict:
         if say_first and not turn.sentences:
             turn.say(say_first)
-        result = self.places.find(self.person, here=self.here, **search)
+        result = self.places.find(self.person, here=self.here, seen=turn.seen if more or turn.wants_more else frozenset(), **search)
         self._found.update(p["id"] for p in result["places"])
         turn.stuck = not result["places"] and not turn.listed
         if result["places"] and not turn.cancelled:
             found = [self.places.by_id[p["id"]] for p in result["places"]]
             self.places.add_photos(found)
-            items = [{"place": p, "why": p["known_for"], "km": d.get("km")} for p, d in zip(found, result["places"])]
+            self._shown.update(norm(p["name"]) for p in found)
+            items = [{"place": p, "why": p["known_for"], "km": d.get("km"), "lane": d.get("lane", "").split(":")[0]} for p, d in zip(found, result["places"])]
             if turn.listed:  # a second search in the same turn adds to the list
                 known = {i["place"]["id"] for i in self.screen["items"]}
                 items = self.screen["items"] + [i for i in items if i["place"]["id"] not in known]
@@ -407,6 +455,36 @@ class Guide:
             self.screen = {"kind": "places", "title": speakable(title) or "Places to try", "items": items[:12]}
             turn.listed = True
         return result
+
+    def _do_check_place(self, turn: Turn, say_first: str, place_ids: list[str], question: str) -> dict:
+        if not turn.sentences:
+            turn.say(say_first)
+        known = [self.places.by_id[i] for i in dict.fromkeys(place_ids) if i in self._found][:4]
+        if not known:
+            return {"error": "Use place ids from find_places."}
+        with ThreadPoolExecutor(4) as pool:
+            return {"places": list(pool.map(lambda p: self.places.check(p, question), known)),
+                    "note": "These are only a few of the reviews, so not mentioned doesn't mean no. Trust recent ones more."}
+
+    def _do_search_web(self, turn: Turn, say_first: str, question: str) -> dict:
+        if turn.searched_web:
+            return {"error": "One web search a turn is enough. Answer with what you have."}
+        if not self.memory.count_use("web search", web.MONTHLY):
+            return {"error": "The web searches for this month are used up."}
+        if not turn.sentences:
+            turn.say(say_first)
+        turn.searched_web = True
+        try:
+            notes, sites, cost = web.search(self.settings, question, self.places.city["city"], f"{datetime.now():%d %B %Y}")
+        except (requests.RequestException, KeyError, IndexError, ValueError) as e:
+            log.warning("Web search failed: %s", type(e).__name__)
+            status = getattr(getattr(e, "response", None), "status_code", "")
+            return {"error": f"The web search didn't work ({type(e).__name__} {status}). Say you couldn't look it up."}
+        cost = cost if isinstance(cost, (int, float)) else 0.012  # an estimate on the high side
+        turn.cost += cost
+        self.memory.add_spend(cost)
+        return {"notes": notes, "sites": sites, "next": "To suggest a place from these notes, first find it with find_places, "
+                "using its name as the query and google_search."}
 
     def _do_offer_styles(self, turn: Turn, title: str, **where) -> dict:
         cards = self.places.styles(self.person, here=self.here, **where)

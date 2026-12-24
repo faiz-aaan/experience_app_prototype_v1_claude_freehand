@@ -8,3 +8,4 @@ __pycache__/
 # Added by "streamlit skills"
 .agents/
 .claude/skills/developing-with-streamlit
+check-results.md

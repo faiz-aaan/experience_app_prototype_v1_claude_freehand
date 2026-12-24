@@ -11,7 +11,7 @@ import streamlit as st
 
 from guide import config
 from guide.memory import Memory
-from guide.places import Places
+from guide.places import Places, shorten
 from guide.report import report
 from guide.screen import board
 from guide.styles import art_for
@@ -61,10 +61,17 @@ def on_board(item: dict) -> dict:
     price = {"low": "₹", "mid": "₹₹", "high": "₹₹₹"}.get(p["price_level"], "")
     if p["price_each"]:
         price = f"About ₹{p['price_each']} each"
+    elif p.get("price_range"):
+        low, high = p["price_range"]
+        price = f"₹{low:,}–{high:,}" if high else f"₹{low:,}+"
+    has = ", ".join(k for k, v in (p.get("has") or {}).items() if v).capitalize()
+    review = next((f"“{shorten(r['text'], 180)}” {r['by']}, {r['when']}, on Google Maps" for r in p.get("reviews") or [] if r["by"]), "")
     veg = {"only": "Pure veg", "no": "Non-veg"}.get(p["veg"], "")
-    details = [("Address", p["address"] or f"{p['area']}, {places.city['city']}"), ("Hours", p["hours"] or "Not known, so call ahead"),
+    details = [("Address", p["address"] or f"{p['area']}, {places.city['city']}"), ("Hours", p["hours"] or "Not known, so call ahead"), ("Phone", p.get("phone")),
+               ("Has", has), ("Review", review),
                ("Photo", p.get("photo_by") and f"{p['photo_by']}, on Google Maps")]
     return {"id": p["id"], "name": p["name"], "area": p["area"], "why": item["why"], "km": item.get("km"), "pick": item.get("pick", False),
+            "lane": {"hidden gem": "Hidden gem", "twist": "A twist"}.get(item.get("lane"), ""),
             "kind": ", ".join(c.capitalize() for c in p["cuisines"][:2]), "price": price, "veg": veg,
             "rating": p.get("rating"), "ratings": p.get("ratings"),
             "open": {True: "Open now", False: "Closed now"}.get(p.get("open_now"), ""),
