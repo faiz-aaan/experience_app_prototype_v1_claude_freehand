@@ -118,6 +118,8 @@ def about_you(person: str | None) -> None:
             if facts or visits:
                 st.button("Forget everything about me", on_click=forget_all, args=(person,))
         st.caption(f"AI spending so far: ${memory.spent():.3f} of your ${settings.spend_limit:.2f} limit.")
+        if places.google_problem:
+            st.caption("Google Places isn't answering, so I'm using my own list. The reason is in Download chat.")
         if places.osm_status == "unavailable":
             st.caption("The wider city map hasn't loaded yet, so I'm using a smaller starter list of places. I'll keep trying.")
 

@@ -78,6 +78,8 @@ class Places:
         self._lock = threading.Lock()
         self.osm_status = "loading"
         self.osm_problems: list[str] = []
+        self.google_problem = ""
+        self.google_basic = False  # a free demo key may refuse photos and other content from Google's users
         self.starter = [self._starter(p) for p in self.city["places"]]
         self.all: list[dict] = []
         self._install(self.starter)
@@ -226,9 +228,17 @@ class Places:
             "locationBias": {"circle": {"center": {"latitude": at[0], "longitude": at[1]},
                                         "radius": min(max_km, 50) * 1000.0}},
         }
-        r = requests.post(GOOGLE, json=body, timeout=8, headers={
-            "X-Goog-Api-Key": self.google_key,
-            "X-Goog-FieldMask": ",".join("places." + f for f in fields.split(","))})
+        def ask():
+            wanted = [f for f in fields.split(",") if not (self.google_basic and f.startswith(("photos", "editorialSummary")))]
+            return requests.post(GOOGLE, json=body, timeout=8, headers={
+                "X-Goog-Api-Key": self.google_key, "X-Goog-FieldMask": ",".join("places." + f for f in wanted)})
+
+        r = ask()
+        if r.status_code in (400, 403) and not self.google_basic:
+            self.google_basic = True
+            r = ask()
+            self.google_basic = r.ok  # otherwise the key itself is the problem
+        self.google_problem = "" if r.ok else f"Google answered {r.status_code}: {r.text[:300]}"
         r.raise_for_status()
         out = []
         for g in r.json().get("places", []):

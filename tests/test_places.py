@@ -118,6 +118,8 @@ def test_google_results_keep_stable_ids(places, monkeypatch):
                         {"displayName": {"text": "Gone"}, "location": {"latitude": 13.0, "longitude": 80.25}, "businessStatus": "CLOSED_PERMANENTLY"}]}
 
     class Reply:
+        ok, status_code = True, 200
+
         def raise_for_status(self):
             pass
 
@@ -206,3 +208,33 @@ def test_google_photos_are_fetched_without_exposing_the_key(places, monkeypatch)
 def test_google_stops_before_the_free_allowance_ends(memory):
     assert [memory.count_use("photo", 2) for _ in range(4)] == [True, True, False, False]
     assert memory.count_use("search", 2)
+
+
+def test_a_demo_key_works_without_photos(places, monkeypatch):
+    asked = []
+
+    class Reply:
+        text = "photos are not allowed"
+
+        def __init__(self, ok):
+            self.ok, self.status_code = ok, 200 if ok else 403
+
+        def raise_for_status(self):
+            if not self.ok:
+                raise requests.HTTPError(self.text)
+
+        def json(self):
+            return {"places": [{"displayName": {"text": "Seoul Bowl"}, "location": {"latitude": 13.0, "longitude": 80.25}}]}
+
+    def post(url, headers, **k):
+        asked.append(headers["X-Goog-FieldMask"])
+        return Reply("photos" not in asked[-1])
+
+    monkeypatch.setattr(requests, "post", post)
+    places.google_key = "demo"
+    for _ in range(2):
+        assert "Seoul Bowl" in names(places.find("asha", "seoul"))
+    assert len(asked) == 3 and not places.google_problem
+    monkeypatch.setattr(requests, "post", lambda *a, **k: Reply(False))
+    places.google_basic = False
+    assert places.find("asha", "burgers")["places"] and "403" in places.google_problem

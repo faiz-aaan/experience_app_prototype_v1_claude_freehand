@@ -43,7 +43,7 @@ Voice and maps are free. Your browser's maker may process your speech online.
 
 1. A starter list of 159 places in `data/chennai.json`, gathered from public web pages. Their distances are measured from the neighbourhood, so they are approximate.
 2. OpenStreetMap, downloaded once and refreshed every 30 days. It needs no key. Many entries have no opening hours.
-3. Google Places, only if you add `GOOGLE_PLACES_API_KEY`. It adds photos, ratings, live opening hours and many more places. Without it, the list shows drawings of the food. To get a key, create a project in the [Google Cloud console](https://console.cloud.google.com/), turn on billing, enable **Places API (New)** and create an API key restricted to that API. The app stops using Google at 6,500 searches or 6,500 photos a month, below the 7,000 of each that Google gives free in India. Google lists [free monthly usage for India](https://developers.google.com/maps/billing-and-pricing/india).
+3. Google Places, only if you add `GOOGLE_PLACES_API_KEY`. It adds photos, ratings, live opening hours and many more places. Without it, the list shows drawings of the food. To get a key, create a project in the [Google Cloud console](https://console.cloud.google.com/), turn on billing, enable **Places API (New)** and create an API key restricted to that API. The app stops using Google at 6,500 searches or 6,500 photos a month, below the 7,000 of each that Google gives free in India. A free [Maps Demo Key](https://developers.google.com/maps/demo-key) also works, without billing, for 100 searches a day and no photos. Google lists [free monthly usage for India](https://developers.google.com/maps/billing-and-pricing/india).
 
 ## How it fits together
 

@@ -55,6 +55,7 @@ def report(memory: Memory, person: str, settings: Settings, places: Places) -> s
            f"- AI model: {settings.model}, effort {settings.effort}",
            f"- Places known: {len(places.all)} (OpenStreetMap: {places.osm_status}, Google: {'on' if settings.google_key else 'off'})",
            *(f"- Map problem: {p}" for p in places.osm_problems),
+           *([f"- Google problem: {places.google_problem}"] if places.google_problem else []),
            f"- Total AI spending: ${memory.spent():.4f}", "", "## What I know about you now", "",
            *memory.summary(person, talk=False).splitlines()[1:], "", "## Conversation", ""]
     # Talk from before this record was kept
