@@ -8,7 +8,6 @@ from urllib.parse import quote, urlencode
 import streamlit as st
 
 from guide import config
-from guide.agent import Guide
 from guide.memory import Memory
 from guide.places import Places
 from guide.voice import orb
@@ -173,6 +172,11 @@ if not settings.provider:
              "put your key in it, then restart the app.")
     st.link_button("Get an OpenRouter key", "https://openrouter.ai/settings/keys")
     st.stop()
+
+# This loads thousands of small files, which can take a minute the first time on Windows.
+# It comes after the page is drawn, so there is something to see meanwhile.
+with st.spinner("Waking up. The first start can take a minute or two."):
+    from guide.agent import Guide
 
 current = st.session_state.get("guide")
 with st.container(horizontal=True, horizontal_alignment="right"):

@@ -139,7 +139,9 @@ class Orb {
       } else if (["not-allowed", "service-not-allowed", "audio-capture"].includes(problem)) {
         this.noMic("I can't use the microphone. Allow it in the browser's address bar, or type here.");
       } else if (problem && !["no-speech", "aborted"].includes(problem)) {
-        this.noMic("Speech recognition isn't working in this browser right now. You can type here.");
+        this.noMic(navigator.brave
+          ? "Brave blocks speech recognition. Open this page in Edge or Chrome to talk, or type here."
+          : "Speech recognition isn't working in this browser right now. You can type here.");
       } else if (this.quiet++ < 1) {
         this.listen();
       } else {
