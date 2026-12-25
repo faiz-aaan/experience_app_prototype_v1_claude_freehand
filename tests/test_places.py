@@ -7,7 +7,7 @@ import requests
 
 from guide.config import ROOT
 from guide.memory import norm
-from guide.places import is_veg_diet
+from guide.places import goes_by, is_veg_diet
 
 
 def names(result):
@@ -446,3 +446,26 @@ def test_searches_side_by_side_can_all_be_refused(places, monkeypatch):
     places.google_key = "k"
     places.find("asha", "cafe", names=["Double Roti", "Kosmo", "A1", "B2", "C3", "D4"])  # must not raise
     assert len(places.google_fields) == 1 and "403" in places.google_problem
+
+
+def test_a_diet_is_a_rule_and_not_points(places, google):
+    google.answers = lambda body: {"places": [google_place(f"Green {i}", servesVegetarianFood=True, rating=4.0, userRatingCount=50) for i in range(sure)]
+                                   + [google_place("Maybe", rating=5.0, userRatingCount=5000)]}
+    sure = 5
+    got = places.find("asha", "cafe", google_search="cafes", near="Adyar", vegetarian=True, limit=30)
+    assert all(p["vegetarian"] != "not known" for p in got["places"])
+    told = {}
+    places.find("asha", "zzz", google_search="zzz", near="Adyar", vegetarian=True, tell=told.update)
+    assert not any("egetarian" in why for p in told["picks"] for why, _ in p["parts"])
+    # With too few that are sure, the rest are offered, and the AI is told that it's not known.
+    sure = 1
+    places.by_id.clear()
+    few = places.find("asha", "qqq", google_search="qqq", near="Adyar", vegetarian=True)["places"]
+    assert {p["name"]: p["vegetarian"] for p in few}["Maybe"] == "not known"
+
+
+@pytest.mark.parametrize("name, said, same", [
+    ("Domino's Pizza | T. Nagar, Chennai", "dominos", True), ("Domino’s", "Domino's", True), ("The Pizza Hut", "pizza hut", True),
+    ("Pizza Hut | Ashok Nagar", "Pizza Hut", True), ("Pizza Republic", "Pizza Hut", False), ("Ramen House", "Ram", False), ("Madras Crust", "crust", False)])
+def test_a_place_is_known_by_what_people_call_it(name, said, same):
+    assert goes_by(name, said) is same

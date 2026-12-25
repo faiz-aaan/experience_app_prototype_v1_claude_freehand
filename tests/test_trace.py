@@ -102,7 +102,7 @@ def test_forgotten_words_leave_the_log_too(memory):
     memory.remember("asha", "like", "Dosa")
     assert memory.changes("asha")[0]["did"] == "kept"
     assert memory.forget_fact("asha", old) and not memory.forget_fact("asha", old)
-    log = memory.changes("asha")
+    log = [{k: v for k, v in c.items() if k != "at"} for c in memory.changes("asha")]  # a time can have 500 in it too
     assert log[0]["did"] == "forgot" and "300" not in str([c for c in log if c["kind"] == "budget"]) and "500" not in str(log)
     assert "I love dosa" in str(log)
     memory.log_visit("asha", {"key": "k", "name": "Quiet Beans"}, "planned", by="you", why="Tapped")

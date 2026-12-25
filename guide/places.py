@@ -92,6 +92,12 @@ def is_veg_diet(text: str) -> bool:
     return any(w in text for w in VEG_DIETS)
 
 
+def goes_by(name: str, said: str) -> bool:
+    """True if a place goes by what they called it: "dominos" is "Domino's Pizza | T. Nagar". Whole words, from the start of the name."""
+    place, wanted = ([w for w in norm(re.sub(r"['’`´]", "", n)).split() if w != "the"] for n in (name, said))
+    return bool(wanted) and "".join(wanted) in {"".join(place[:n]) for n in range(1, len(place) + 1)}
+
+
 def words(text: str) -> list[str]:
     return [w for w in norm(text).split() if w not in STOP and len(w) > 1]
 
@@ -226,7 +232,9 @@ class Places:
 
     # Where things are
     def locate(self, text: str | None, here=None) -> tuple[list[float] | None, str | None]:
-        """Turn "me", an area or a known place into a point. Returns (point, label)."""
+        """Turn "me", an area, a known place or a place id into a point. Returns (point, label)."""
+        if p := self.by_id.get(text or ""):
+            return p["at"], p["name"]
         wanted = norm(text or "")
         if wanted in EVERYWHERE or wanted == norm(self.city["city"]):
             return None, None
@@ -451,8 +459,9 @@ class Places:
              vegetarian: bool = False, non_vegetarian: bool = False, max_price_each: float | None = None,
              include_visited: bool = False, limit: int = 8, twist_search: str = "", adventure: str = "mix",
              newly_opened: bool = False, names: list[str] | None = None,
-             seen: frozenset[str] = frozenset(), tell=lambda **info: None) -> dict:
+             seen: frozenset[str] = frozenset(), said_no: frozenset[str] = frozenset(), tell=lambda **info: None) -> dict:
         """`names` looks up exactly those places. `seen` holds the names of places to leave out because they've been on the screen already.
+        `said_no` holds places and chains they turned down in this conversation, in their words.
         `tell` is told how the search goes, for the panel that shows it. Nothing here depends on it."""
         if any(w in ("veg", "vegetarian") for w in norm(query).split()):
             vegetarian, non_vegetarian = vegetarian or is_veg_diet(query), non_vegetarian or not is_veg_diet(query)
@@ -525,6 +534,9 @@ class Places:
             if why := self._ruled_out(p, taste, max_price_each):
                 out[why] += 1
                 continue
+            if any(goes_by(p["name"], n) for n in said_no):
+                out["You said no to it"] += 1
+                continue
             match, direct = self._match(p, wanted)
             if p["key"] in rank or p["key"] in twists:
                 # Google searches menus and reviews too, so trust it even if the name doesn't say so.
@@ -558,7 +570,6 @@ class Places:
                 "Suggested lately": -2.5 if p["key"] in suggested else 0,
                 "A food you're not keen on": -3 if self._avoids(p, taste["avoid"], wanted) else 0,
                 "Sweets or drinks, not a meal": -1.5 if not wanted and p["cuisines"] and set(p["cuisines"]) <= TREATS else 0,
-                "Vegetarian food not confirmed": -0.8 if veg and p["veg"] == "unknown" else 0,
                 "Price unknown": -2.5 if max_price_each and not (p["price_each"] or p["price_level"] or p.get("price_range")) else 0,
                 "Only partly in budget": -1.5 if over else 0,
                 "You've been and want to go back": 3 if include_visited and p["key"] in been else 0,
@@ -577,6 +588,10 @@ class Places:
         if not widened:
             out["Too far away"] = len(scored) - len(inside)
             scored = inside
+        if veg:
+            sure = {id(p) for p in self._sure([s["place"] for s in scored])}
+            out["Vegetarian food not confirmed"] = len(scored) - len(sure)
+            scored = [s for s in scored if id(s["place"]) in sure]
 
         best: dict[str, dict] = {}  # one branch of each place is enough
         for s in sorted(scored, key=lambda s: -s["score"]):
@@ -621,12 +636,19 @@ class Places:
             **({"hint": "Nothing here is known to be new. Go by the web notes, or say you couldn't find out."} if newly_opened and not chosen else {}),
         }
 
+    @staticmethod
+    def _sure(pool: list[dict]) -> list[dict]:
+        """For a vegetarian. A diet is a rule and not a matter of points, so this leaves out places where vegetarian food isn't
+        confirmed. They're only for when there is too little else, and then the AI is told that it's not known."""
+        sure = [p for p in pool if p["veg"] != "unknown"]
+        return sure if len({norm(p["name"]) for p in sure}) >= ENOUGH else pool
+
     def _memory_used(self, person: str, taste: dict, suggested: dict) -> list[tuple[str, str]]:
         """What the memory changes in a search: what it holds, and what that does."""
         facts = self.memory.facts(person)
         said = {k: ", ".join(f["value"] for f in facts if f["kind"] == k) for k in ("diet", "like", "dislike")}
         return [(what, does) for what, does in (
-            (f"Diet: {said['diet']}", "Drops places without vegetarian food" if taste["veg"] else "Doesn't limit this search") if said["diet"] else ("", ""),
+            (f"Diet: {said['diet']}", "Drops places without vegetarian food, or where it isn't confirmed" if taste["veg"] else "Doesn't limit this search") if said["diet"] else ("", ""),
             (f"Likes: {said['like']}" if said["like"] else "", "Balances places close to your taste with new ones"),
             (f"Dislikes: {said['dislike']}" if said["dislike"] else "", "Drops or ranks down places with that food"),
             (f"Places you've been to: {len(taste['been'])}" if taste["been"] else "", "Leaves them out, unless you want to go back"),
@@ -667,7 +689,8 @@ class Places:
                 and (not (at and max_km) or km(at, p["at"]) <= max_km)]
         out = []
         for s in STYLES:
-            count = len({norm(p["name"]) for p in pool if any(c in s.cuisines for c in p["cuisines"])})
+            fits = [p for p in pool if any(c in s.cuisines for c in p["cuisines"])]
+            count = len({norm(p["name"]) for p in (self._sure(fits) if taste["veg"] else fits)})
             if count >= FEW:
                 known = any(c in taste["tried"] or set(words(c)) & taste["likes"] for c in s.cuisines)
                 out.append({"label": s.label, "art": s.art, "count": count, "known": known})
