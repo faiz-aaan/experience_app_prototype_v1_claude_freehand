@@ -104,6 +104,7 @@ class Places:
         self.osm_status = "loading"
         self.osm_problems: list[str] = []
         self.google_problem = ""
+        self.google_got = Counter()  # how many places came back, and how many had reviews
         self.google_fields = [FIELDS + RICH + DEEP + [ON_TOPIC], FIELDS + RICH + DEEP, FIELDS + RICH, FIELDS]  # a key may refuse some
         self.starter = [self._starter(p) for p in self.city["places"]]
         self.all: list[dict] = []
@@ -286,6 +287,7 @@ class Places:
                 "photo": next(iter(g.get("photos", [])), None), "source": "Google", "curated": False,
                 **self._deeper(g, on_topic),
             }
+            self.google_got.update(places=1, reviews=bool(fresh["reviews"] or fresh["on_topic"]), summaries=bool(fresh["summary"]))
             with self._lock:
                 old = next((p for p in self.by_id.values() if p["key"] == fresh["key"]), None)
                 if old:
@@ -509,6 +511,7 @@ class Places:
             score -= 1.5 if not wanted and p["cuisines"] and set(p["cuisines"]) <= TREATS else 0
             score -= 0.8 if veg and p["veg"] == "unknown" else 0
             score -= 2.5 if max_price_each and not (p["price_each"] or p["price_level"] or p.get("price_range")) else 0
+            score -= 1.5 if max_price_each and ((p.get("price_range") or [0, 0])[1] or 0) > max_price_each else 0  # only partly in budget
             score += 3 if include_visited and p["key"] in been else 0
             familiar = any(c in taste["tried"] or c in taste["likes"] or set(words(c)) & taste["likes"] for c in p["cuisines"])
             scored.append({"score": score, "familiar": familiar, "distance": distance, "place": p, "direct": direct,
@@ -536,7 +539,8 @@ class Places:
             "searched_around": label or f"all of {self.city['city']}",
             **({"area_not_recognised": near} if unknown_area else {}),
             **({"widened": f"Only {len(inside)} within {reach:g} km, so this covers the whole city. Say it's further."} if widened else {}),
-            "distance_is": "straight line" if at else "not given, because no starting point is known",
+            "distance_is": ("straight line from where they are" if label == "where they are" else f"straight line from {label}. You don't know "
+                            "how far it is from the person") if at else "not given, because no starting point is known",
             "places": [{**self.describe(s["place"], s["distance"] if at else None, been, suggested,
                                         ("close to their taste" if s["familiar"] else "new for them") if knows_taste else None,
                                         price_cap=max_price_each),
@@ -545,6 +549,8 @@ class Places:
                         **({"google_summary": shorten(s["place"]["summary"], 220)} if s["place"].get("summary") else {})}
                        for s in chosen],
             **({"left_out_because_shown_before": shown_before} if shown_before else {}),
+            **({"none_confirmed_new": "Nothing here is known to be new. Use search_web once to learn what has opened, then look those "
+                "names up here. If that gives nothing, say so."} if newly_opened and not any(s["place"].get("newness") for s in chosen) else {}),
             "total_matches": len(scored),
             **({"only_similar": f"{len(scored) - direct} of these aren't really that, just the nearest thing."} if direct < len(scored) else {}),
             "left_out_because_visited": hidden[:10],

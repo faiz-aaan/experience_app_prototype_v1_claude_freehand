@@ -51,6 +51,11 @@ def _tool(e: dict, places: Places) -> str:
     return f"{name} ({_args(args)})"
 
 
+def google_got(places: Places) -> str:
+    got = places.google_got
+    return f"- Google sent {got['places']} places: {got['reviews']} with reviews, {got['summaries']} with a summary"
+
+
 def report(memory: Memory, person: str, settings: Settings, places: Places) -> str:
     zone = ZoneInfo(places.city["timezone"])
 
@@ -61,6 +66,7 @@ def report(memory: Memory, person: str, settings: Settings, places: Places) -> s
     out = ["# Food guide conversation", "", INTRO, "", "## Setup", "",
            f"- AI model: {settings.model}, effort {settings.effort}",
            f"- Places known: {len(places.all)} (OpenStreetMap: {places.osm_status}, Google: {'on' if settings.google_key else 'off'})",
+           *([google_got(places)] if places.google_got["places"] else []),
            *(f"- Map problem: {p}" for p in places.osm_problems),
            *([f"- Google problem: {places.google_problem}"] if places.google_problem else []),
            f"- Total AI spending: ${memory.spent():.4f}", "", "## What I know about you now", "",

@@ -25,6 +25,7 @@ log = logging.getLogger(__name__)
 
 MAX_STEPS = 6
 MORE = re.compile(r"\b(more|others?|another|else|different|new(ly)?|hidden)\b", re.I)
+OPEN = re.compile(r"\b(surpris\w*|different|unusual|hidden|unexpected|adventur\w*|something (else|new))\b", re.I)
 MAX_HISTORY_CHARS = 120_000  # past this, start afresh from memory to keep requests cheap
 
 _text = {"type": "string"}
@@ -49,13 +50,15 @@ TOOLS = [
                         "them. Empty means anything."},
               "google_search": {**_text, "description": "The same wish as you would type it into Google Maps, such as "
                                 "'authentic non-veg Punjabi restaurants' or 'quiet cafes good for working'. Moods and "
-                                "occasions belong here. Leave out the area, the city and anything private about them."},
+                                "occasions belong here. Leave out the area, the city and anything private about them. Add breakfast, "
+                                "lunch, a time of day or a holiday only if they said it."},
               "twist_search": {**_text, "description": "A second Google Maps phrase that keeps what they need but fuses their "
                                "taste with something new, such as 'Japanese cafes good for working' for someone who likes "
                                "continental. Take the idea from the sparks in <now>. Fill it in whenever they're open to "
                                "ideas or ask for more."},
               "adventure": {"type": "string", "enum": list(ADVENTURE), "description": "safe: just what they asked for. mix: the "
-                            "usual. surprise: they want something different, hidden or unexpected."},
+                            "usual. surprise: they want something different, hidden or unexpected. "
+                            "Just asking for more is mix."},
               "more": {"type": "boolean", "description": "True when they want more, other or different places. Leaves out every "
                        "place already shown in this conversation."},
               "title": {**_text, "description": "A heading for the list, two to four words, such as 'Burgers in Chennai'."},
@@ -174,6 +177,7 @@ class Turn:
         self.cancelled = False
         self.listed = False  # a search in this turn already put a list on the screen
         self.stuck = False  # the last search found nothing
+        self.open_to_anything = True  # False when they only asked for more of the same
         self.wants_more = False  # they asked for something other than what they've seen
         self.seen: frozenset[str] = frozenset()  # places shown before this turn
         self.searched_web = False
@@ -237,6 +241,7 @@ class Guide:
         self.turn = turn = Turn(self._count)
         turn.seen = frozenset(self._shown)
         turn.wants_more = bool(text and how.get("how") != "tapped" and MORE.search(text))
+        turn.open_to_anything = not turn.wants_more or bool(OPEN.search(text))
         self._thread = threading.Thread(target=self._answer, args=(turn, text), daemon=True)
         self._thread.start()
         return turn
@@ -440,6 +445,8 @@ class Guide:
     def _do_find_places(self, turn: Turn, say_first: str = "", title: str = "", more: bool = False, **search) -> dict:
         if say_first and not turn.sentences:
             turn.say(say_first)
+        if search.get("adventure") == "surprise" and not turn.open_to_anything:
+            search["adventure"] = "mix"
         result = self.places.find(self.person, here=self.here, seen=turn.seen if more or turn.wants_more else frozenset(), **search)
         self._found.update(p["id"] for p in result["places"])
         turn.stuck = not result["places"] and not turn.listed
@@ -463,8 +470,13 @@ class Guide:
         if not known:
             return {"error": "Use place ids from find_places."}
         with ThreadPoolExecutor(4) as pool:
-            return {"places": list(pool.map(lambda p: self.places.check(p, question), known)),
-                    "note": "These are only a few of the reviews, so not mentioned doesn't mean no. Trust recent ones more."}
+            checked = list(pool.map(lambda p: self.places.check(p, question), known))
+        if any(isinstance(p.get("reviews"), list) for p in checked):
+            note = "These are only a few of the reviews, so not mentioned doesn't mean no. Trust recent ones more."
+        else:
+            note = ("No reviews came through, so don't say or suggest that you read any. Answer from the details above. If they "
+                    "don't settle it and it matters, use search_web once, or say plainly that you don't know.")
+        return {"places": checked, "note": note}
 
     def _do_search_web(self, turn: Turn, say_first: str, question: str) -> dict:
         if turn.searched_web:
@@ -483,6 +495,8 @@ class Guide:
         cost = cost if isinstance(cost, (int, float)) else 0.012  # an estimate on the high side
         turn.cost += cost
         self.memory.add_spend(cost)
+        if not notes:
+            return {"error": "The web search came back empty. Say you couldn't find out. Don't say that there is nothing."}
         return {"notes": notes, "sites": sites, "next": "To suggest a place from these notes, first find it with find_places, "
                 "using its name as the query and google_search."}
 

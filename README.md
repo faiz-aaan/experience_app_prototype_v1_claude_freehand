@@ -82,5 +82,5 @@ The tests use a stand-in for Claude, so they cost nothing.
 | Command | What it does | Cost |
 |---|---|---|
 | `python -m checks.offline` | Puts each one through the search, without the AI | Free |
-| `python -m checks.live` | Asks the real guide with your keys, and saves the answers in `check-results.md` | Stops at $0.15 |
+| `python -m checks.live` | Asks the real guide with your keys, and saves the answers in `check-results.md`. Add `--cases 3,6` for only those | Stops at $0.15 |
 | `python -m checks.mixer OUT --google` | Makes lists with and without the mixer for six personas, to compare | About 60 Google searches |

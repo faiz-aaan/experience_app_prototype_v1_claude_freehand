@@ -411,3 +411,15 @@ def test_sparks_are_near_their_taste_but_new(memory, places):
     drawn = {s for i in range(30) for s in places.sparks("asha", random.Random(i))}
     assert drawn and drawn <= {"japanese", "vietnamese", "mexican", "chinese"}
     assert len(places.sparks("someone new")) == 3
+
+
+def test_it_says_when_nothing_is_known_to_be_new(places, google):
+    google.answers = lambda body: {"places": [google_place("Old Hand", userRatingCount=2000)]}
+    assert "none_confirmed_new" in places.find("asha", "cafe", newly_opened=True)
+    assert "none_confirmed_new" not in places.find("asha", "cafe")
+    assert places.google_got["places"] == 2 and not places.google_got["reviews"]
+
+
+def test_distance_from_an_area_is_not_distance_from_the_person(places):
+    assert "from Mylapore. You don't know" in places.find("asha", "tiffin", near="Mylapore")["distance_is"]
+    assert places.find("asha", "tiffin", near="me", here=[13.03, 80.27])["distance_is"] == "straight line from where they are"

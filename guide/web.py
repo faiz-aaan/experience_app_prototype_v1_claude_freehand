@@ -23,13 +23,16 @@ def search(settings: Settings, question: str, city: str, today: str) -> tuple[st
     if settings.provider == "openrouter":
         r = requests.post(settings.base_url.rstrip("/") + "/v1/chat/completions", timeout=25,
                           headers={"Authorization": f"Bearer {settings.api_key}"},
-                          json={"model": settings.model, "max_tokens": 1500, "messages": [{"role": "user", "content": prompt}],
+                          json={"model": settings.model, "max_tokens": 3000, "reasoning": {"effort": "low"}, "messages": [{"role": "user", "content": prompt}],
                                 "plugins": [{"id": "web", "engine": "exa", "max_results": 6}], "usage": {"include": True}})
         r.raise_for_status()
         reply = r.json()
         message = reply["choices"][0]["message"]
-        links = [a["url_citation"]["url"] for a in message.get("annotations") or [] if a.get("type") == "url_citation"]
-        return (message.get("content") or "").strip(), sites(links), (reply.get("usage") or {}).get("cost")
+        cited = [a["url_citation"] for a in message.get("annotations") or [] if a.get("type") == "url_citation"]
+        # Thinking can use up the whole reply. The pages it found still say something, so pass those on instead.
+        notes = (message.get("content") or "").strip() or "\n".join(
+            f"{c.get('title', '')}: {' '.join(c['content'].split())[:500]} ({c['url']})" for c in cited if c.get("content"))
+        return notes, sites([c["url"] for c in cited]), (reply.get("usage") or {}).get("cost")
     r = requests.post(settings.base_url.rstrip("/") + "/v1/messages", timeout=40,
                       headers={"x-api-key": settings.api_key, "anthropic-version": "2023-06-01"},
                       json={"model": settings.model, "max_tokens": 3000, "messages": [{"role": "user", "content": prompt}],

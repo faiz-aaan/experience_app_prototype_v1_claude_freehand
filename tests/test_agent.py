@@ -263,3 +263,43 @@ def test_reviews_are_not_saved_in_the_record(claude, guide, memory, ask, monkeyp
     ask("tell me about a cafe")
     assert "SECRET" in json.dumps(claude.requests[2]["body"]) and "SECRET" not in json.dumps(memory.events("asha"))
     assert "1 reviews read" in report(memory, "asha", guide.settings, guide.places)
+
+
+def test_an_empty_web_answer_falls_back_to_the_pages(claude, guide, ask, monkeypatch):
+    web_reply(monkeypatch, content=None)
+    claude.script = [[WEB], ["I couldn't find out."]]
+    ask("what's new?")
+    assert "empty" in tool_results(claude.requests[1])[0]["error"]  # the pages had no text either
+
+    import requests
+
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"choices": [{"message": {"content": "", "annotations": [{"type": "url_citation", "url_citation": {
+                "url": "https://www.example.com/a", "title": "Food fair", "content": "At Island Grounds\nuntil Sunday"}}]}}]}
+
+    monkeypatch.setattr(requests, "post", lambda url, **k: Reply())
+    claude.script = [[WEB], ["There's a fair."]]
+    ask("and now?")
+    assert "At Island Grounds until Sunday" in tool_results(claude.requests[-1])[0]["notes"]
+
+
+def test_it_is_told_when_no_reviews_came(claude, guide, ask):
+    def check(body):
+        return [("check_place", {"say_first": "Hm.", "place_ids": [json.loads(body["messages"][-1]["content"][0]["content"])["places"][0]["id"]], "question": "kids"})]
+    claude.script = [[("find_places", {"say_first": "Hm.", "query": "cafe"})], check, ["Not sure."]]
+    ask("a cafe good for kids?")
+    assert "No reviews came through" in tool_results(claude.requests[2])[0]["note"]
+
+
+def test_only_more_of_the_same_is_not_a_surprise(claude, guide, ask, monkeypatch):
+    used, find = [], guide.places.find
+    monkeypatch.setattr(guide.places, "find", lambda *a, **k: used.append(k["adventure"]) or find(*a, **k))
+    search = [("find_places", {"say_first": "Hm.", "query": "burgers", "adventure": "surprise"})]
+    claude.script = [search, ["One."], search, ["Two."], search, ["Three."]]
+    for say in ("any others?", "something different", "surprise me"):
+        ask(say)
+    assert used == ["mix", "surprise", "surprise"]

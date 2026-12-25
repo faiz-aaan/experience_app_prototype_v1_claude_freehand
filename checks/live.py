@@ -2,6 +2,7 @@
 
     python -m checks.live                 all of them, stops at 0.15 dollars
     python -m checks.live --only 5        the first five
+    python -m checks.live --cases 3,6,12  only these numbers
     python -m checks.live --cap 0.05      stop sooner
 
 It uses its own empty memory, so your guide won't learn from it. The answers go in check-results.md.
@@ -21,7 +22,7 @@ from guide.agent import Guide
 from guide.config import ROOT
 from guide.memory import Memory, norm
 from guide.places import Places
-from guide.report import _tool
+from guide.report import _tool, google_got
 
 from .requests import CASES
 
@@ -39,6 +40,14 @@ def look_for_problems(case: dict, turns: list[dict], used: list, guide: Guide) -
             out.append("symbols or a link in speech")
         if t["seconds"] > 15:
             out.append(f"took {t['seconds']} s")
+        if re.search(r"(?i)brunch|breakfast|morning|christmas", " ".join(t["searches"])) and not re.search(
+                r"(?i)brunch|breakfast|morning|christmas", " ".join(case["says"])):
+            out.append("searched for a time of day they didn't ask about")
+        for e in t["tools"]:
+            if e["name"] == "check_place" and not any(p.get("reviews_used") for p in e["result"].get("places", [])):
+                out.append("looked closer but got no reviews")
+            if "error" in e["result"]:
+                out.append(f"{e['name']} failed")
         if t["problem"]:
             out.append(t["problem"])
     if case["rule"] == "fresh":
@@ -51,6 +60,7 @@ def look_for_problems(case: dict, turns: list[dict], used: list, guide: Guide) -
 def main() -> None:
     args = argparse.ArgumentParser()
     args.add_argument("--only", type=int, default=len(CASES))
+    args.add_argument("--cases", type=lambda s: {int(n) for n in s.split(",")}, default=None)
     args.add_argument("--cap", type=float, default=0.15)
     args = args.parse_args()
     settings = config.load()
@@ -67,6 +77,8 @@ def main() -> None:
         places.load_osm()
         page += [f"AI: {settings.model}. Google: {'on' if settings.google_key else 'off'}. Places known: {len(places.all)}.", ""]
         for n, case in enumerate(CASES[: args.only]):
+            if args.cases and n + 1 not in args.cases:
+                continue
             if memory.spent() >= args.cap:
                 page += [f"Stopped at the ${args.cap} cap, before {case['name']}.", ""]
                 break
@@ -86,7 +98,9 @@ def main() -> None:
                 used = [e["name"] for e in events if e["kind"] == "tool"]
                 said = " ".join(turn.sentences)
                 spoken = f" {norm(said)} "
-                turns.append({"said": said, "seconds": turn.seconds,
+                tools = [e for e in events if e["kind"] == "tool"]
+                turns.append({"said": said, "seconds": turn.seconds, "tools": tools,
+                              "searches": [e["input"].get("google_search", "") for e in tools if isinstance(e["input"], dict)],
                               "problem": next((e["what"] for e in events if e["kind"] == "problem"), "" if turn.done else "never finished"),
                               "picks": {p["name"] for i in guide._found if f" {norm((p := places.by_id[i])['name'])} " in spoken}})
                 page += [f"**You:** {say}", "", *(f"- {_tool(e, places)}" for e in events if e["kind"] == "tool"), "",
@@ -99,6 +113,8 @@ def main() -> None:
         spent = memory.spent()
         real.add_spend(spent)  # so the app's own limit stays true
     last = f"{asked - bad} of {asked} fine. Spent ${spent:.4f}." + (f" Google problem: {places.google_problem}" if places.google_problem else "")
+    if places.google_got["places"]:
+        last += "\n\n" + google_got(places)[2:] + "."
     page[2:2] = [last, ""]
     OUT.write_text("\n".join(page), encoding="utf-8")
     print(f"\n{last}\nSaved in {OUT}")
