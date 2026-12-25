@@ -49,7 +49,7 @@ def look_for_problems(case: dict, turns: list[dict], used: list, guide: Guide) -
             if "error" in e["result"]:
                 out.append(f"{e['name']} failed")
         did = [e["name"] for e in t["tools"] if "error" not in e["result"]]
-        if "plan_stops" in did and {"update_plan", "show"} & set(did):
+        if "plan_stops" in did and {"update_plan", "show"} & {e["name"] for e in t["tools"] if not {"error", "marked_as_your_picks"} & set(e["result"])}:
             out.append("chose for them instead of leaving the plan on the screen")
         if t["problem"]:
             out.append(t["problem"])

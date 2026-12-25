@@ -47,6 +47,8 @@ def _tool(e: dict, places: Places) -> str:
         stops = "; ".join(f"{s['stop']}. {s['what']} ({asked[s['stop'] - 1]}): {', '.join(p['name'] for p in s['places']) or 'nothing'}" for s in result["stops"])
         return (f"Planned stops ({_args({k: v for k, v in args.items() if k != 'stops'})}). Offered to the AI: {stops}. Goes well together: "
                 f"{', then '.join(p['name'] for p in result['goes_well_together'])}, {result['km_between_them_in_all']}.")
+    if name == "update_plan" and "marked_as_your_picks" in result:
+        return "Marked its own picks in the plan. Nothing was chosen or saved."
     if name == "update_plan":
         return f"Updated the plan: {result.get('saved_as_planned') or ', '.join(result['chosen'])}{' (saved as planned)' if 'saved_as_planned' in result else ''}"
     if name == "offer_styles":

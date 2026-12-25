@@ -177,7 +177,8 @@ def test_it_leaves_the_choice_to_them(claude, guide, ask):
     claude.script = [[PLAN], grab, ["Here."]]
     ask("biryani and dessert")
     assert guide.screen["kind"] == "plan" and chosen(guide) == [None, None]
-    assert all("error" in r for r in tool_results(claude.requests[2]))
+    marked, shown = tool_results(claude.requests[2])
+    assert marked["marked_as_your_picks"] and "error" in shown and guide.screen["stops"][0]["suggested"] == ids(guide, 0)[0]
 
 
 def test_distances_are_true_for_any_pair_it_may_name(claude, guide, ask):
@@ -187,3 +188,13 @@ def test_distances_are_true_for_any_pair_it_may_name(claude, guide, ask):
     at = {p["id"]: guide.places.by_id[p["id"]]["at"] for p in one["places"] + two["places"]}
     for p in two["places"]:
         assert p["km_from_stop_before"] == {b["name"]: round(plan.km(at[b["id"]], at[p["id"]]), 1) for b in one["places"]}
+
+
+@pytest.mark.parametrize("said, kept", [("snacks and dinner", False), ("chinese snacks and dinner", True), ("surprise me with snacks and dinner", True)])
+def test_a_cuisine_nobody_asked_for_stays_out(claude, guide, ask, monkeypatch, said, kept):
+    asked, find = [], guide.places.find
+    monkeypatch.setattr(guide.places, "sparks", lambda *a: ["chinese"])
+    monkeypatch.setattr(guide.places, "find", lambda *a, **k: asked.append(k["google_search"]) or find(*a, **k))
+    claude.script = [[("plan_stops", {"say_first": "On it.", "near": "T Nagar", "stops": [{"what": "Snacks", "google_search": "Chinese snacks cafe"}, {"what": "Dinner"}]})], ["There."]]
+    ask(said)
+    assert ("Chinese snacks cafe" if kept else "snacks cafe") in asked
