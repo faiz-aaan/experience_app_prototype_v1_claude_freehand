@@ -108,8 +108,8 @@ def test_looking_closer_is_asked_with_the_place(claude, guide, ask):
     assert f"near set to {a}" in json.dumps(claude.requests[2]["body"]["messages"][-1])
 
 
-@pytest.mark.parametrize("stops", [[{"what": "Biryani"}], [{"what": "x"}] * 6])
-def test_a_plan_needs_two_to_five_stops(claude, guide, ask, stops):
+@pytest.mark.parametrize("stops", [[{"what": "Biryani"}], [{"what": "x"}] * 9])
+def test_a_plan_needs_two_to_eight_stops(claude, guide, ask, stops):
     claude.script = [[("plan_stops", {"say_first": "Hm.", "stops": stops})], ["Okay."]]
     ask("plan")
     assert "error" in tool_results(claude.requests[1])[0] and guide.screen is None
@@ -120,3 +120,35 @@ def test_a_stop_with_nothing_is_said_so(claude, guide, ask):
     ask("biryani and qwertyuiop")
     got = tool_results(claude.requests[1])[0]
     assert got["stops"][1]["places"] == [] and len(got["goes_well_together"]) == 1
+
+
+# Plans aren't about any one food. Each of these is a different reason to need several places.
+@pytest.mark.parametrize("plan_for, wanted", [
+    ({"stops": [{"what": "Breakfast", "query": "tiffin", "near": "Mylapore"}, {"what": "Coffee", "near": "Anna Nagar"}]}, {1: ("area", {"Anna Nagar", "Kilpauk", "Aminjikarai"})}),
+    ({"stops": [{"what": "Lunch", "query": "south indian", "vegetarian": True}, {"what": "Dinner", "query": "kebab", "non_vegetarian": True}]}, {0: ("veg", {"yes", "only", "unknown"}), 1: ("veg", {"no", "yes", "unknown"})}),
+    ({"stops": [{"what": w} for w in ("Dosa", "Coffee", "Chaat", "Pizza", "Momo", "Ice cream", "Burger", "Sushi")]}, {}),
+    ({"near": "Adyar", "stops": [{"what": "Quiet place to work", "query": "cafe"}, {"what": "Dinner", "query": ""}]}, {}),
+    ({"stops": [{"what": "Biryani"}] * 3}, {}),
+])
+def test_any_mix_of_places_can_be_a_plan(claude, guide, ask, plan_for, wanted):
+    claude.script = [[("plan_stops", {"say_first": "On it.", **plan_for})], ["There."]]
+    ask("plan it")
+    picked = [guide.places.by_id[s["suggested"]] for s in guide.screen["stops"]]
+    assert len(picked) == len(plan_for["stops"]) and len({p["id"] for p in picked}) == len(picked)
+    for stop, (field, fine) in wanted.items():
+        assert picked[stop][field] in fine, picked[stop]
+
+
+def test_the_same_food_at_several_stops_is_searched_once(claude, guide, ask, monkeypatch):
+    asked, find = [], guide.places.find
+    monkeypatch.setattr(guide.places, "find", lambda *a, **k: asked.append(k["query"]) or find(*a, **k))
+    claude.script = [[("plan_stops", {"say_first": "On it.", "near": "T Nagar", "stops": [{"what": "Dosa"}, {"what": "Dosa"}, {"what": "Coffee"}]})], ["There."]]
+    ask("two dosa places and a coffee")
+    assert sorted(asked) == ["Coffee", "Dosa"]
+
+
+def test_a_new_place_can_be_one_stop(claude, guide, ask, monkeypatch):
+    monkeypatch.setattr("guide.agent.web.search", lambda *a: ("Names: Kosmo Cafe\nIt opened in Alwarpet.", ["x.com"], 0.01))
+    claude.script = [[("plan_stops", {"say_first": "On it.", "stops": [{"what": "New cafe", "query": "cafe", "newly_opened": True}, {"what": "Dinner", "query": "chinese"}]})], ["There."]]
+    ask("a cafe that just opened, then chinese")
+    assert guide.screen["stops"][0]["items"][0]["place"]["name"] == "Kosmo Cafe" and guide.screen["stops"][1]["items"]

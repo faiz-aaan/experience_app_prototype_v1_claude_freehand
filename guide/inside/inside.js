@@ -122,7 +122,7 @@ function describe(s) {
   if (s.tool === "plan_stops") {
     line = `${and((a.stops || []).map((x) => x.what))}, all at the same time.`;
     if (s.names) {
-      body = [block("Goes well together", "", chips(s.names)), text("p", `It tried every combination of the top five places at each stop. This one is high on each list with little travel, about ${s.km} km in all.`, "say")];
+      body = [block("Goes well together", "", chips(s.names)), text("p", `It compared combinations of the top five places at each stop. This one is high on each list with little travel, about ${s.km} km in all.`, "say")];
       if (s.again?.length) body.push(text("p", `The first results for ${and(s.again)} were far away, so it looked again closer to the first stop.`, "say"));
     }
   } else if (s.tool === "update_plan") {

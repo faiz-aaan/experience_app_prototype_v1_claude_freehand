@@ -85,12 +85,12 @@ function placeList(items, act, { pick, from } = {}) {
 
 const SHORT = 4; // places to show at a stop before "Show more"
 
+const plans = new Map(); // what they picked in each plan. Kept outside the board, because Streamlit sometimes builds the board afresh.
+
 // Several stops. What they pick lives here, so choosing is instant. Python is told each time, so the guide knows too.
-function planView(data, act, board, tell) {
-  if (board.plan?.id !== data.id) {
-    board.plan = { id: data.id, picks: data.stops.map((s) => s.chosen), all: new Set(), open: undefined };
-  }
-  const state = board.plan;
+function planView(data, act, tell) {
+  if (!plans.has(data.id)) plans.set(data.id, { picks: data.stops.map((s) => s.chosen), all: new Set(), open: undefined });
+  const state = plans.get(data.id);
   const box = el("div", { className: "plan" });
   const place = (i, id) => data.stops[i].items.find((p) => p.id === id);
   state.picks = data.stops.map((s, i) => (place(i, state.picks[i]) ? state.picks[i] : null)); // one may have been turned down
@@ -127,16 +127,19 @@ function planView(data, act, board, tell) {
       head.setAttribute("aria-expanded", isOpen);
       const li = el("li", { className: mine ? "done" : "" }, head);
       if (isOpen) {
-        const sorted = s.items.map((p) => ({ ...p, pick: p.id === s.suggested }));
-        if (from) sorted.sort((a, b) => apart(from, a) - apart(from, b));
+        // A place they've picked for another stop isn't on offer again.
+        const sorted = s.items.filter((p) => !state.picks.some((id, n) => id === p.id && n !== i)).map((p) => ({ ...p, pick: p.id === s.suggested }));
+        // A stop with an area of its own stays there, so its distance from the others doesn't matter.
+        const nearby = from && !s.own_area;
+        if (nearby) sorted.sort((a, b) => apart(from, a) - apart(from, b));
         else sorted.sort((a, b) => b.pick - a.pick);
         const all = state.all.has(i);
         li.append(el("div", { className: "options" },
-          from ? el("p", { className: "order", textContent: `Closest to ${from.name} first` }) : null,
-          placeList(all ? sorted : sorted.slice(0, SHORT), act, { from, pick: (id) => set(state.picks.with(i, id), undefined) }),
+          nearby ? el("p", { className: "order", textContent: `Closest to ${from.name} first` }) : null,
+          placeList(all ? sorted : sorted.slice(0, SHORT), act, { from: nearby ? from : null, pick: (id) => set(state.picks.with(i, id), undefined) }),
           el("div", { className: "acts" },
             !all && sorted.length > SHORT ? el("button", { type: "button", className: "plain", textContent: `Show ${sorted.length - SHORT} more`, onclick: () => { state.all.add(i); draw(); } }) : null,
-            from && apart(from, sorted[0]) > 3 ? el("button", { type: "button", className: "plain", textContent: `Find some closer to ${from.name}`, onclick: () => act("closer", { stop: i, place_id: from.id }) }) : null)));
+            nearby && sorted.length && apart(from, sorted[0]) > 3 ? el("button", { type: "button", className: "plain", textContent: `Find some closer to ${from.name}`, onclick: () => act("closer", { stop: i, place_id: from.id }) }) : null)));
       }
       return li;
     }));
@@ -217,6 +220,6 @@ export default function ({ data, parentElement, setTriggerValue }) {
   const reading = board.root.querySelector("li.open .name")?.firstChild.textContent;
   Object.assign(board, { title: data.title, kind: data.kind });
   board.root.className = same ? "" : "arrive";
-  board.root.replaceChildren(...[data.title ? el("h2", { textContent: data.title }) : null, ...VIEWS[data.kind](data, act, board, tell)].filter(Boolean));
+  board.root.replaceChildren(...[data.title ? el("h2", { textContent: data.title }) : null, ...VIEWS[data.kind](data, act, tell)].filter(Boolean));
   if (reading) [...board.root.querySelectorAll(".row")].find((r) => r.querySelector(".name").firstChild.textContent === reading)?.click();
 }

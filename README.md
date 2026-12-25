@@ -96,7 +96,7 @@ pytest
 
 The tests use a stand-in for Claude, so they cost nothing.
 
-`checks/` tries the guide on 37 very different requests, such as a first date, an allergy, a food crawl and Tamil mixed with English:
+`checks/` tries the guide on 41 very different requests, such as a first date, an allergy, a food crawl and Tamil mixed with English:
 
 | Command | What it does | Cost |
 |---|---|---|

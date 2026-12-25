@@ -7,8 +7,8 @@ import logging
 import re
 import threading
 import time
-from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from collections import Counter, deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -26,6 +26,7 @@ from .trace import Trace
 log = logging.getLogger(__name__)
 
 MAX_STEPS = 6
+OWN = ("vegetarian", "non_vegetarian", "max_price_each", "newly_opened", "include_visited")  # what one stop of a plan can set for itself
 MORE = re.compile(r"\b(more|others?|another|else|different|new(ly)?|hidden)\b", re.I)
 OPEN = re.compile(r"\b(surpris\w*|different|unusual|hidden|unexpected|adventur\w*|something (else|new))\b", re.I)
 _when = r"(?:breakfast|brunch|lunch|dinner|morning|afternoon|evening|night|tonight|christmas)"
@@ -78,27 +79,33 @@ TOOLS = [
               "include_visited": {"type": "boolean", "description": "True only if they want to go back somewhere."},
           }, ["say_first", "query"]),
     _tool("plan_stops",
-          "Plan an outing with two to five stops, such as biryani and then dessert, or coffee, a snack and dinner. Use it whenever "
-          "they want more than one kind of food or drink that they'd get at different places, even if they only say 'biryani and "
-          "some desserts'. It searches for every stop at the same time, looks for places close to each other, and puts all the "
-          "stops on their screen, so they can choose a place for each. For one meal with several dishes, or for 'biryani or pizza', "
-          "use find_places. To change a plan, call it again with every stop, in order.",
+          "Plan anything that takes more than one place, with two to eight stops. It fits whenever one place wouldn't do: different foods "
+          "or drinks, different meals or days, different areas, people with different needs, or the same food at several places "
+          "for a crawl. They may only list things, such as 'momos and a good coffee', and never say 'plan'. It searches for every stop "
+          "at the same time, and puts all the stops on their screen, so they can choose a place for each. When one place is enough, as "
+          "for one meal with several dishes, a choice such as 'dosa or pizza', or a list to compare, use find_places. Each stop can have "
+          "its own area, diet and budget. To change a plan, call it again with every stop, in order.",
           {
               "say_first": {**_text, "description": "A few natural words to say aloud while you look."},
-              "title": {**_text, "description": "A heading, two to five words, such as 'Biryani, then dessert'."},
+              "title": {**_text, "description": "A heading, two to five words, such as 'A lazy Sunday'."},
               "stops": {"type": "array", "description": "In the order they'd go.", "items": {
                   "type": "object", "additionalProperties": False, "required": ["what"], "properties": {
-                      "what": {**_text, "description": "What this stop is for, one to three words, such as 'Biryani'."},
+                      "what": {**_text, "description": "What this stop is for, one to three words, such as 'Breakfast' or 'Momos'."},
                       "query": {**_text, "description": "Only food words, as in find_places."},
                       "google_search": {**_text, "description": "The wish for this stop as you would type it into Google Maps, without the area or city."},
                       "near": {**_text, "description": "Only if this stop has its own area. A place id works too."},
                       "place_id": {**_text, "description": "A place they've settled on for this stop. It isn't searched again."},
-                      "keep": {"type": "boolean", "description": "True to leave this stop as it is on the screen, while you change another."}}}},
-              "near": {**_text, "description": "An area for the whole plan, or 'me' for where they are now. Leave out if unknown."},
+                      "keep": {"type": "boolean", "description": "True to leave this stop as it is on the screen, while you change another."},
+                      **{k: {"type": kind, "description": f"Only for this stop. {says}"} for k, kind, says in (
+                          ("vegetarian", "boolean", "Someone needs vegetarian food here."), ("non_vegetarian", "boolean", "They want non-veg here."),
+                          ("max_price_each", "number", "In rupees."), ("max_km", "number", "From its own area."),
+                          ("newly_opened", "boolean", "They want a place that opened lately."),
+                          ("include_visited", "boolean", "They want to go back to a place they know."))}}}},
+              "near": {**_text, "description": "One area for the whole plan, or 'me' for where they are now. Leave out if unknown."},
               "max_km": {"type": "number", "description": "How far they'd go from there."},
-              "vegetarian": {"type": "boolean", "description": "True if anyone eating needs vegetarian food."},
+              "vegetarian": {"type": "boolean", "description": "True if every stop needs vegetarian food."},
               "non_vegetarian": {"type": "boolean"},
-              "max_price_each": {"type": "number", "description": "The most each person wants to pay at one stop, in rupees."},
+              "max_price_each": {"type": "number", "description": "The most each person wants to pay at any stop, in rupees."},
               "more": {"type": "boolean", "description": "True when they want other places than those already shown."},
           }, ["say_first", "stops"]),
     _tool("update_plan",
@@ -572,30 +579,8 @@ class Guide:
         if search.get("adventure") == "surprise" and not turn.open_to_anything:
             search["adventure"] = "mix"
         self._drop_times(turn, search)
-        names, web_notes, phrase = search.get("names"), {}, search.get("google_search", "")
-        with ThreadPoolExecutor(1) as side:
-            looking = None
-            if search.get("newly_opened") and not names and not turn.searched_web:  # Google can't say when a place opened
-                where = search.get("near") or self.places.city["city"]
-                looking = side.submit(self._run, turn, "search_web", {"say_first": say_first, "question": f"Which new {search.get('query') or 'restaurants and cafes'} "
-                                      f"opened in {where} in the last three months? Give each one's exact name, area and opening date. "
-                                      "Before the notes, write one line with only the exact names, like this. Names: First Cafe; Second Cafe"})
-            result = self.places.find(self.person, here=self.here, seen=turn.seen if more or turn.wants_more else frozenset(), tell=step.set, **search)
-            if looking:
-                web_notes = looking.result()
-        if search.get("newly_opened") and not names:
-            result["web"] = web_notes or "Already searched this turn."
-            if names := web.names_in(web_notes.get("notes", "")):  # look them up straight away, and put them first
-                with turn.trace.step("tool", tool="look_up_names", input={"names": names}) as also:
-                    known = self.places.find(self.person, here=self.here, tell=also.set, **{**search, "names": names})
-                ids = {p["id"] for p in known["places"]}
-                result["places"] = (known["places"] + [p for p in result["places"] if p["id"] not in ids])[:8]
-                result["total_matches"] = len(result["places"])
-                result["not_found"] = known.get("not_found", [])
-                result.pop("hint", None)
-            result["next"] = ("Suggest first from the places the web says opened lately. The ones that may be new only have few "
-                              "ratings, so say it's a guess. Places not found have no known hours or distance.")
-        result["google_phrase"] = phrase
+        names = search.get("names")
+        result = self._search(turn, step, turn.seen if more or turn.wants_more else frozenset(), say_first, search)
         self._found.update(p["id"] for p in result["places"])
         turn.stuck = not result["places"] and not turn.listed and not search.get("newly_opened") and not names
         if result["places"] and not turn.cancelled:
@@ -613,6 +598,34 @@ class Guide:
                 turn.listed = True
         return result
 
+    def _search(self, turn: Turn, step, seen: frozenset[str], say_first: str, search: dict) -> dict:
+        """Search for places. For ones that opened lately it asks the web too, and looks up the names it gives."""
+        names, web_notes, phrase = search.get("names"), {}, search.get("google_search", "")
+        with ThreadPoolExecutor(1) as side:
+            looking = None
+            if search.get("newly_opened") and not names and not turn.searched_web:  # Google can't say when a place opened
+                where = self.places.by_id.get(search.get("near"), {}).get("area") or search.get("near") or self.places.city["city"]
+                looking = side.submit(self._run, turn, "search_web", {"say_first": say_first, "question": f"Which new {search.get('query') or 'restaurants and cafes'} "
+                                      f"opened in {where} in the last three months? Give each one's exact name, area and opening date. "
+                                      "Before the notes, write one line with only the exact names, like this. Names: First Cafe; Second Cafe"})
+            result = self.places.find(self.person, here=self.here, seen=seen, tell=step.set, **search)
+            if looking:
+                web_notes = looking.result()
+        if search.get("newly_opened") and not names:
+            result["web"] = web_notes or "Already searched this turn."
+            if names := web.names_in(web_notes.get("notes", "")):  # look them up straight away, and put them first
+                with turn.trace.step("tool", tool="look_up_names", input={"names": names}) as also:
+                    known = self.places.find(self.person, here=self.here, tell=also.set, **{**search, "names": names})
+                ids = {p["id"] for p in known["places"]}
+                result["places"] = (known["places"] + [p for p in result["places"] if p["id"] not in ids])[:8]
+                result["total_matches"] = len(result["places"])
+                result["not_found"] = known.get("not_found", [])
+                result.pop("hint", None)
+            result["next"] = ("Suggest first from the places the web says opened lately. The ones that may be new only have few "
+                              "ratings, so say it's a guess. Places not found have no known hours or distance.")
+        result["google_phrase"] = phrase
+        return result
+
     def _item(self, found: dict) -> dict:
         """One place from a search, as the screen needs it."""
         p = self.places.by_id[found["id"]]
@@ -621,24 +634,42 @@ class Guide:
     # Plans with several stops
     def _do_plan_stops(self, turn: Turn, step, stops: list[dict], say_first: str = "", title: str = "", near: str = "",
                        max_km: float | None = None, more: bool = False, **shared) -> dict:
-        if not 2 <= len(stops) <= 5:
-            return {"error": "A plan has two to five stops. For one kind of food, use find_places."}
+        if not 2 <= len(stops) <= plan.MOST:
+            return {"error": f"A plan has two to {plan.MOST} stops. For one, use find_places. For more, plan the first ones and say so."}
         if say_first and not turn.sentences:
             turn.say(say_first)
-        before = {norm(s["what"]): s for s in self.screen["stops"]} if self.screen and self.screen["kind"] == "plan" else {}
+        before = self._by_name(self.screen["stops"]) if self._stop(0) else {}
+        named = {id(s): name for name, s in self._by_name(stops).items()}
+        areas = {i: at for i, s in enumerate(stops) if (at := self.places.locate(s.get("near"), None)[0])}  # stops with an area of their own
+        running: dict[str, Future] = {}  # two stops for the same food need only one search
         seen = turn.seen if more or turn.wants_more else frozenset()
 
         def look(stop: dict, around: str, reach: float | None) -> dict:
-            search = {"query": stop.get("query") or stop["what"], "google_search": stop.get("google_search", "")}
+            search = {"query": stop["what"] if stop.get("query") is None else stop["query"], "google_search": stop.get("google_search", "")}
             self._drop_times(turn, search)
-            search.update(near=around or None, max_km=reach, **shared)
+            search.update(shared | {k: stop[k] for k in OWN if k in stop}, near=around or None, max_km=reach)
+            with lock:
+                same = json.dumps(search, sort_keys=True)
+                first = same not in running
+                future = running.setdefault(same, Future())
+            if not first:
+                return future.result()
+            try:
+                future.set_result(search_once(stop, around, search))
+            except Exception as e:
+                future.set_exception(e)
+            return future.result()
+
+        def search_once(stop: dict, around: str, search: dict) -> dict:
             shown = {**search, "near": self.places.by_id[around]["name"]} if around in self.places.by_id else search
             with turn.trace.step("tool", tool="find_stop", input={"what": stop["what"], **{k: v for k, v in shown.items() if v}}) as also:
-                return self.places.find(self.person, here=self.here, seen=seen, tell=also.set, **search)
+                return self._search(turn, also, seen, say_first, search)
+
+        lock = threading.Lock()
 
         def first_look(stop: dict) -> tuple[list[dict], str | None, dict]:
             """What can be chosen at this stop, what they've chosen already, and what to tell the AI about the search."""
-            old = before.get(norm(stop["what"]))
+            old = before.get(named[id(stop)])
             settled = stop.get("place_id")
             if settled and settled not in self._found:
                 return [], None, {"problem": f"{settled} isn't a place you found."}
@@ -647,15 +678,15 @@ class Guide:
                 return items, settled, {}
             if old and stop.get("keep"):
                 return old["items"], old["chosen"], {}
-            got = look(stop, stop.get("near") or near, max_km)
+            got = look(stop, stop.get("near") or near, stop.get("max_km") or max_km)
             return [self._item(d) for d in got["places"]], None, got
 
-        with ThreadPoolExecutor(5) as pool:  # every stop at the same time
+        with ThreadPoolExecutor(plan.MOST) as pool:  # every stop at the same time
             found = list(pool.map(first_look, stops))
         options, chosen, got = (list(x) for x in zip(*found))
 
         def best() -> list[dict | None]:
-            return plan.together([[i["place"] for i in items] for items in options], {i: self.places.by_id[c] for i, c in enumerate(chosen) if c})
+            return plan.together([[i["place"] for i in items] for items in options], {i: self.places.by_id[c] for i, c in enumerate(chosen) if c}, areas)
 
         way = best()
         # With no area to go by, each stop's best places can be on opposite sides of the city. Then look again around the first one.
@@ -663,7 +694,7 @@ class Guide:
         far = [i for i, p in enumerate(way) if p and i != anchor and got[i] and self.places.locate(stops[i].get("near") or near, self.here)[0] is None
                and plan.km(way[anchor]["at"], p["at"]) > plan.FAR]
         if far and not turn.cancelled:
-            with ThreadPoolExecutor(5) as pool:
+            with ThreadPoolExecutor(plan.MOST) as pool:
                 closer = list(pool.map(lambda i: look(stops[i], way[anchor]["id"], plan.FAR), far))
             for i, result in zip(far, closer):
                 close = [self._item({**d, "km": None}) for d in result["places"]]
@@ -680,14 +711,14 @@ class Guide:
             self.places.add_photos(list({p["id"]: p for p in places}.values()))
             self._shown.update(norm(p["name"]) for p in places)
             self.screen = {"kind": "plan", "title": speakable(title) or ", then ".join(s["what"] for s in stops), "id": f"{turn.number}.{step.row['id']}", "stops": [
-                {"what": speakable(s["what"]).capitalize(), "items": items, "chosen": c, "suggested": p and p["id"]}
-                for s, items, c, p in zip(stops, options, chosen, way)]}
+                {"what": speakable(s["what"]).capitalize(), "items": items, "chosen": c, "suggested": p and p["id"],
+                 "own_area": i in areas} for i, (s, items, c, p) in enumerate(zip(stops, options, chosen, way))]}
             turn.planned, turn.listed, turn.stuck = True, False, False
         step.set(names=[p["name"] for p in way if p], km=round(plan.length(way), 1), again=[stops[i]["what"] for i in far])
         suggested = [{"stop": n, "what": s["what"], "place_id": p["id"], "name": p["name"], "area": p["area"]}
                      for n, (s, p) in enumerate(zip(stops, way), 1) if p]
         return {
-            "stops": [{"stop": n, "what": s["what"], **{k: g[k] for k in ("problem", "area_not_recognised", "widened", "only_similar") if k in g},
+            "stops": [{"stop": n, "what": s["what"], **{k: g[k] for k in ("problem", "area_not_recognised", "widened", "only_similar", "web", "not_found") if k in g},
                        **({"they_chose": c} if c else {}), "places": self._for_plan(items, g)}
                       for n, (s, items, c, g) in enumerate(zip(stops, options, chosen, got), 1)],
             "goes_well_together": suggested, "km_between_them_in_all": f"about {plan.length(way):.1f}, straight line",
@@ -698,6 +729,16 @@ class Guide:
         """A stop's first few places for the AI, in the order of the screen."""
         told = {d["id"]: d for d in got.get("places", [])}
         return [told.get(p["id"]) or self.places.describe(p, None, {}, {}, None) for p in (i["place"] for i in items[:plan.LOOK_AT])]
+
+    @staticmethod
+    def _by_name(stops: list[dict]) -> dict[tuple[str, int], dict]:
+        """Stops by what they're for. Two can be for the same thing, so each also has its turn."""
+        out, count = {}, Counter()
+        for s in stops:
+            name = norm(s["what"])
+            out[name, count[name]] = s
+            count[name] += 1
+        return out
 
     def _stop(self, number) -> dict | None:
         """A stop of the plan on the screen, counted from 0."""
