@@ -37,6 +37,10 @@ Put your key after `OPENROUTER_API_KEY=` when Notepad opens the file, and save i
 
 **Download chat** gives you a readable `.md` file: what you both said, what the guide searched, showed and saved, how long it took, what each reply cost, and any problems. It has no keys, but it does include what the guide knows about you, so read it before you share it.
 
+## Sharing it
+
+The app runs on Streamlit Community Cloud as it is. Put the lines from your `.env` under **Secrets**, written as `NAME = "value"`. Use a separate OpenRouter key with its own credit limit, because the app's memory and its spending counter can start again when the host restarts.
+
 ## What it costs
 
 It uses Claude Haiku 5.5, which OpenRouter lists at $0.10 per million input tokens and $0.50 per million output tokens. The app adds up what it spends, shows it live on the small card in the corner (tap it to fold it), and stops calling the AI at `SPEND_LIMIT_USD` (default $1.50). A reply already in progress can go slightly past that. For a hard stop, also set a credit limit on the key in OpenRouter.

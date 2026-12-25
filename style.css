@@ -3,6 +3,10 @@
 
 [data-testid=stMainBlockContainer]{max-width:1320px;min-height:100dvh;padding:20px clamp(16px,3.5vw,52px) 40px}
 [data-testid=stHeader]{background:none;pointer-events:none}
+/* A host such as Community Cloud puts its own buttons along the top. They get a strip to themselves, and the rest of it lets clicks through. */
+[data-testid=stHeader] *{pointer-events:none}
+[data-testid=stHeader] :is(button,a),[data-testid=stHeader] :is(button,a) *{pointer-events:auto}
+.stApp:has([data-testid=stToolbarActionButton]) [data-testid=stMainBlockContainer]{padding-top:68px}
 .mark{margin:0;font-size:1.05rem;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
 .mark span{font-weight:400;color:#5d5d57;margin-left:.3em}
 .st-key-top{z-index:5;flex-wrap:nowrap}
@@ -26,12 +30,15 @@
 .st-key-side:not(:has(.st-key-inside_view)){display:none}
 .st-key-side{position:fixed;z-index:6;top:12px;right:12px;bottom:12px;width:430px;height:auto}
 .st-key-side :is([data-testid=stElementContainer],[data-testid=stBidiComponentRegular],[data-testid=stBidiComponentIsolated]){height:100%}
+.stApp:has([data-testid=stToolbarActionButton]) .st-key-side{bottom:56px}
 @media(min-width:1101px){
+  .stApp:has([data-testid=stToolbarActionButton]) .st-key-side{top:60px}
   [data-testid=stMain]:has(.st-key-inside_view){padding-right:430px}
   [data-testid=stMain]:has(.st-key-inside_view) .mark span{display:none}
 }
 @media(max-width:1100px){  /* a sheet at the bottom, so you can still talk and type above it */
   .st-key-side{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:52dvh}
+  .stApp:has([data-testid=stToolbarActionButton]) .st-key-side{height:calc(52dvh - 96px)}
   [data-testid=stMain]:has(.st-key-inside_view){padding-bottom:54dvh}
 }
 

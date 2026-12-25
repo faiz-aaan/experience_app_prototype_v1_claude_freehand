@@ -300,12 +300,15 @@ class Orb {
       player.onerror = () => {
         if (over) return;
         this.finish();
+        if (!this.unplayed) this.emit("trouble", { id: newId(), what: `Voice mode made the sound, but the browser couldn't play it (${player.error?.message || "blocked"})` });
+        this.unplayed = true; // say so only once
         this.speak(text, "", then);
       };
       player.src = clip;
       player.play().catch((e) => e.name === "AbortError" || player.onerror());
       return;
     }
+    if (this.data.better && !this.data.before && clip === "") this.set("speaking", "Voice mode isn't working right now, so this is the browser's voice");
     const lang = this.data.lang || "en-IN";
     const voice = this.voice(lang);
     // If the browser never reports the end, or has no voice, move on after a reading pause.

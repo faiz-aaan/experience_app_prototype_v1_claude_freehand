@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+import time
 import wave
 from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -23,7 +24,8 @@ log = logging.getLogger(__name__)
 
 EARS = ("openai/whisper-large-v3", "openai/whisper-large-v3-turbo")
 EAR_PRICE = 0.0000085  # dollars a second, used only if the reply doesn't say what it cost
-STRIKES = 2  # failures before a model is left alone until the app restarts
+STRIKES = 2  # failures in a row before a model is left alone for a while
+REST = 300  # seconds
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,7 @@ class Speech:
         self.ready = settings.provider == "openrouter"
         self.problem = ""
         self._failed: Counter = Counter()
+        self._failed_at: dict[str, float] = {}
         self._pool = ThreadPoolExecutor(3)
 
     def _post(self, path: str, body: dict, timeout: int) -> requests.Response:
@@ -80,9 +83,14 @@ class Speech:
 
     def _gave_up(self, model: str, error: Exception) -> None:
         self._failed[model] += 1
+        self._failed_at[model] = time.monotonic()
         if not isinstance(error, requests.HTTPError):  # an HTTP error has already left its reason
             self.problem = f"{model}: {type(error).__name__}"
         log.warning("Voice mode: %s", self.problem)
+
+    def _resting(self, model: str) -> bool:
+        """True while a model that keeps failing is left alone. After that it gets one more try at a time."""
+        return self._failed[model] >= STRIKES and time.monotonic() - self._failed_at[model] < REST
 
     def _can_pay(self) -> bool:
         return self.memory.spent() < self.settings.spend_limit
@@ -94,7 +102,7 @@ class Speech:
             self.problem = "The spending limit is reached"
             return None
         for model in EARS:
-            if self._failed[model] >= STRIKES:
+            if self._resting(model):
                 continue
             try:
                 reply = self._post("transcriptions", {
@@ -118,7 +126,7 @@ class Speech:
     def _speak(self, text: str, language: str) -> tuple[bytes, str] | None:
         for speaker in SPEAKERS:
             voice = speaker.voices.get(language) or speaker.voices.get("")
-            if not voice or self._failed[speaker.model] >= STRIKES or (speaker.price and not self._can_pay()):
+            if not voice or self._resting(speaker.model) or (speaker.price and not self._can_pay()):
                 continue
             body = {"model": speaker.model, "input": text, "voice": voice}
             try:

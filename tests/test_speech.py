@@ -92,3 +92,14 @@ def test_what_a_voice_would_stumble_over():
 ])
 def test_names_in_web_notes(notes, names):
     assert names_in(notes) == names
+
+
+def test_a_voice_that_failed_gets_another_chance(voice, monkeypatch):
+    voice.answer = lambda body: Reply(429) if ":free" in body["model"] else Reply(content=b"k")
+    for _ in range(3):
+        voice.say("Hello.", "en").result()
+    tried = len([1 for _, b in voice.sent if b["model"] == module.SPEAKERS[0].model])
+    now = module.time.monotonic()
+    monkeypatch.setattr(module.time, "monotonic", lambda: now + module.REST + 1)
+    voice.say("Hello again.", "en").result()
+    assert len([1 for _, b in voice.sent if b["model"] == module.SPEAKERS[0].model]) == tried + 1

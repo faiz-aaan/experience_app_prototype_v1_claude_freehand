@@ -164,9 +164,10 @@ def voice_switched() -> None:
 
 
 def media_link(sound: bytes, kind: str, where: str) -> str:
-    """An address the page can play. Streamlit keeps the file only while something still points at it."""
+    """An address the page can play. Streamlit keeps the file only while something still points at it.
+    No slash in front, because a host such as Community Cloud serves the app from a folder and not from the top."""
     try:
-        return st.runtime.get_instance().media_file_mgr.add(sound, kind, where)
+        return st.runtime.get_instance().media_file_mgr.add(sound, kind, where).lstrip("/")
     except Exception:  # not a public part of Streamlit, so be ready for it to change
         return f"data:{kind};base64,{b64encode(sound).decode()}"
 
@@ -227,7 +228,7 @@ def talk() -> None:
     with talker:
         result = orb(
             key="orb", **{f"on_{name}_change": lambda: None for name in ("event", "where", "who", "trouble", "tick")},
-            data={"person": st.session_state.get("person"), "lang": code, "better": better, "clips": sounds, "heard": st.session_state.get("heard"), "turn": turn.number if turn else 0,
+            data={"person": st.session_state.get("person"), "lang": code, "better": better, "before": bool(turn and turn.number <= st.session_state.get("voice_from", 0)), "clips": sounds, "heard": st.session_state.get("heard"), "turn": turn.number if turn else 0,
                   "sentences": list(turn.sentences) if turn else [], "done": done, "poll": poll, "beat": monotonic()},
         )
     if spot := result.where:
