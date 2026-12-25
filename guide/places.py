@@ -92,6 +92,12 @@ def is_veg_diet(text: str) -> bool:
     return any(w in text for w in VEG_DIETS)
 
 
+def goes_by(name: str, said: str) -> bool:
+    """True if a place goes by what they called it: "dominos" is "Domino's Pizza | T. Nagar". Whole words, from the start of the name."""
+    place, wanted = ([w for w in norm(re.sub(r"['’`´]", "", n)).split() if w != "the"] for n in (name, said))
+    return bool(wanted) and "".join(wanted) in {"".join(place[:n]) for n in range(1, len(place) + 1)}
+
+
 def words(text: str) -> list[str]:
     return [w for w in norm(text).split() if w not in STOP and len(w) > 1]
 
@@ -453,8 +459,9 @@ class Places:
              vegetarian: bool = False, non_vegetarian: bool = False, max_price_each: float | None = None,
              include_visited: bool = False, limit: int = 8, twist_search: str = "", adventure: str = "mix",
              newly_opened: bool = False, names: list[str] | None = None,
-             seen: frozenset[str] = frozenset(), tell=lambda **info: None) -> dict:
+             seen: frozenset[str] = frozenset(), said_no: frozenset[str] = frozenset(), tell=lambda **info: None) -> dict:
         """`names` looks up exactly those places. `seen` holds the names of places to leave out because they've been on the screen already.
+        `said_no` holds places and chains they turned down in this conversation, in their words.
         `tell` is told how the search goes, for the panel that shows it. Nothing here depends on it."""
         if any(w in ("veg", "vegetarian") for w in norm(query).split()):
             vegetarian, non_vegetarian = vegetarian or is_veg_diet(query), non_vegetarian or not is_veg_diet(query)
@@ -526,6 +533,9 @@ class Places:
         for p in pool:
             if why := self._ruled_out(p, taste, max_price_each):
                 out[why] += 1
+                continue
+            if any(goes_by(p["name"], n) for n in said_no):
+                out["You said no to it"] += 1
                 continue
             match, direct = self._match(p, wanted)
             if p["key"] in rank or p["key"] in twists:

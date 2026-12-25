@@ -227,3 +227,20 @@ def test_planning_again_loses_nothing(claude, guide, ask):
     claude.script = [[(PLAN[0], {**PLAN[1], "more": True})], ["More."]]
     ask("more of both")
     assert before <= set(ids(guide, 0)) | set(ids(guide, 1))
+
+
+def test_a_spoken_no_lasts_for_the_conversation(claude, guide, ask):
+    def find(**more):
+        return [[("find_places", {"say_first": "Sure.", "query": "biryani", "more": False, **more})], ["Look."]]
+    claude.script = [[PLAN], ["Here."]]
+    ask("biryani and dessert")
+    gone = guide.screen["stops"][0]["items"][0]["place"]["name"]
+    claude.script = find(query="dessert", more=True, leave_out=[gone])
+    ask(f"no {gone}, and more desserts")
+    assert gone not in [i["place"]["name"] for i in guide.screen["stops"][0]["items"]] and guide.screen["stops"][0]["suggested"] is None
+    claude.script = find()  # the AI doesn't have to say it again
+    ask("just biryani then")
+    assert gone not in [i["place"]["name"] for i in guide.screen["items"]]
+    claude.script = find(query=gone)
+    ask(f"okay, {gone} is fine")
+    assert gone in [i["place"]["name"] for i in guide.screen["items"]]

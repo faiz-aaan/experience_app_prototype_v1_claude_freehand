@@ -19,7 +19,7 @@ from . import plan, prompt, web
 from .config import Settings
 from .memory import KINDS, Memory, norm
 from .mixer import ADVENTURE
-from .places import Places, km, words
+from .places import Places, goes_by, km, words
 from .styles import LABELS
 from .trace import Trace
 
@@ -66,6 +66,8 @@ TOOLS = [
                             "Just asking for more is mix."},
               "more": {"type": "boolean", "description": "True when they want more, other or different places. Leaves out every "
                        "place already shown in this conversation."},
+              "leave_out": {"type": "array", "items": _text, "description": "Places or chains they said no to, by their short name, such as 'Pizza Hut'. "
+                            "They stay out for the rest of the conversation."},
               "title": {**_text, "description": "A heading for the list, two to four words, such as 'Burgers in Chennai'."},
               "near": {**_text, "description": "An area or a place name, or 'me' for where they are now. Leave out if unknown, or if they say distance doesn't matter."},
               "max_km": {"type": "number", "description": "How far they'd go from there. Defaults to 6."},
@@ -87,6 +89,8 @@ TOOLS = [
           "its own area, diet and budget. To change a plan, call it again with every stop, in order.",
           {
               "say_first": {**_text, "description": "A few natural words to say aloud while you look."},
+              "leave_out": {"type": "array", "items": _text, "description": "Places or chains they said no to, by their short name, such as 'Pizza Hut'. "
+                            "They stay out for the rest of the conversation."},
               "title": {**_text, "description": "A heading, two to five words, such as 'A lazy Sunday'."},
               "stops": {"type": "array", "description": "In the order they'd go.", "items": {
                   "type": "object", "additionalProperties": False, "required": ["what"], "properties": {
@@ -275,6 +279,7 @@ class Guide:
         self.messages: list[dict] = []
         self.system = ""
         self._shown: set[str] = set()  # names of every place that has been on the screen
+        self._no: set[str] = set()  # places and chains they said no to in this conversation
         self._found: set[str] = set()  # ids that searches returned in this conversation
         self._thread: threading.Thread | None = None
         self._count = 0
@@ -368,7 +373,7 @@ class Guide:
                 return
             with turn.trace.step("recall") as step:
                 if fresh := not self.messages or len(json.dumps(self.messages, default=str)) > MAX_HISTORY_CHARS:
-                    self.messages, self._found = [], set()
+                    self.messages, self._found, self._no = [], set(), set()
                     self.system = prompt.SYSTEM.format(
                         city=self.places.city["city"], memory=self.memory.summary(self.person))
                 situation = self._situation()
@@ -576,7 +581,8 @@ class Guide:
             step.set(result=_for_record(result))
         return result
 
-    def _do_find_places(self, turn: Turn, step, say_first: str = "", title: str = "", more: bool = False, **search) -> dict:
+    def _do_find_places(self, turn: Turn, step, say_first: str = "", title: str = "", more: bool = False, leave_out: list[str] = (), **search) -> dict:
+        self._say_no(leave_out)
         if say_first and not turn.sentences:
             turn.say(say_first)
         if search.get("adventure") == "surprise" and not turn.open_to_anything:
@@ -607,9 +613,21 @@ class Guide:
                 turn.listed = True
         return result
 
+    def _say_no(self, names: list[str]) -> None:
+        """Keep places they turned down out of this conversation, and take them off a plan that's on the screen."""
+        self._no.update(n for n in names if norm(n))
+        if names and self._stop(0):
+            def fine(p: dict) -> bool:
+                return not any(goes_by(p["name"], n) for n in names)
+            self._replace_stops([{**s, "items": [i for i in s["items"] if fine(i["place"])],
+                                  **{k: None for k in ("chosen", "suggested") if s[k] and not fine(self.places.by_id[s[k]])}} for s in self.screen["stops"]])
+
     def _search(self, turn: Turn, step, seen: frozenset[str], say_first: str, search: dict) -> dict:
         """Search for places. For ones that opened lately it asks the web too, and looks up the names it gives."""
         names, web_notes, phrase = search.get("names"), {}, search.get("google_search", "")
+        # If they now ask for a place by name, an earlier no doesn't count.
+        asked = [search.get("query") or "", *(names or [])]
+        search = {**search, "said_no": frozenset(n for n in self._no if not any(goes_by(a, n) for a in asked))}
         with ThreadPoolExecutor(1) as side:
             looking = None
             if search.get("newly_opened") and not names and not turn.searched_web:  # Google can't say when a place opened
@@ -642,7 +660,8 @@ class Guide:
 
     # Plans with several stops
     def _do_plan_stops(self, turn: Turn, step, stops: list[dict], say_first: str = "", title: str = "", near: str = "",
-                       max_km: float | None = None, more: bool = False, **shared) -> dict:
+                       max_km: float | None = None, more: bool = False, leave_out: list[str] = (), **shared) -> dict:
+        self._say_no(leave_out)
         if not 2 <= len(stops) <= plan.MOST:
             return {"error": f"A plan has two to {plan.MOST} stops. For one, use find_places. For more, plan the first ones and say so."}
         if say_first and not turn.sentences:

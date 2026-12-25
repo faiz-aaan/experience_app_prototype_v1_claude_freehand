@@ -7,7 +7,7 @@ import requests
 
 from guide.config import ROOT
 from guide.memory import norm
-from guide.places import is_veg_diet
+from guide.places import goes_by, is_veg_diet
 
 
 def names(result):
@@ -462,3 +462,10 @@ def test_a_diet_is_a_rule_and_not_points(places, google):
     places.by_id.clear()
     few = places.find("asha", "qqq", google_search="qqq", near="Adyar", vegetarian=True)["places"]
     assert {p["name"]: p["vegetarian"] for p in few}["Maybe"] == "not known"
+
+
+@pytest.mark.parametrize("name, said, same", [
+    ("Domino's Pizza | T. Nagar, Chennai", "dominos", True), ("Domino’s", "Domino's", True), ("The Pizza Hut", "pizza hut", True),
+    ("Pizza Hut | Ashok Nagar", "Pizza Hut", True), ("Pizza Republic", "Pizza Hut", False), ("Ramen House", "Ram", False), ("Madras Crust", "crust", False)])
+def test_a_place_is_known_by_what_people_call_it(name, said, same):
+    assert goes_by(name, said) is same
