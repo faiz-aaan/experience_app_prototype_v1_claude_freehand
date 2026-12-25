@@ -226,7 +226,9 @@ class Places:
 
     # Where things are
     def locate(self, text: str | None, here=None) -> tuple[list[float] | None, str | None]:
-        """Turn "me", an area or a known place into a point. Returns (point, label)."""
+        """Turn "me", an area, a known place or a place id into a point. Returns (point, label)."""
+        if p := self.by_id.get(text or ""):
+            return p["at"], p["name"]
         wanted = norm(text or "")
         if wanted in EVERYWHERE or wanted == norm(self.city["city"]):
             return None, None

@@ -40,6 +40,12 @@ def _tool(e: dict, places: Places) -> str:
         if result["left_out_because_visited"]:
             line += f" Left out as already visited: {', '.join(result['left_out_because_visited'])}."
         return line
+    if name == "plan_stops":
+        stops = "; ".join(f"{s['stop']}. {s['what']}: {', '.join(p['name'] for p in s['places']) or 'nothing'}" for s in result["stops"])
+        return (f"Planned stops ({_args({k: v for k, v in args.items() if k != 'stops'})}). Offered to the AI: {stops}. Goes well together: "
+                f"{', then '.join(p['name'] for p in result['goes_well_together'])}, {result['km_between_them_in_all']}.")
+    if name == "update_plan":
+        return f"Updated the plan: {result.get('saved_as_planned') or ', '.join(result['chosen'])}{' (saved as planned)' if 'saved_as_planned' in result else ''}"
     if name == "offer_styles":
         return f"Offered style cards ({args['title']}): {', '.join(result['on_screen'])}"
     if name == "show":

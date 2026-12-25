@@ -93,6 +93,9 @@ def draw_screen(screen: dict | None) -> dict | None:
         return None
     st.html('<span class="shown"></span>')  # tells style.css to make room
     data = {k: screen[k] for k in ("title", "kind", "lines", "cards") if k in screen}
+    if screen["kind"] == "plan":
+        data |= {"id": screen["id"], "stops": [{**s, "items": [on_board(i) | {"at": i["place"]["at"], "exact": i["place"]["exact"]} for i in s["items"]]}
+                                               for s in screen["stops"]]}
     if items := screen.get("items"):
         data["items"] = [on_board(i) for i in items]
         if screen["kind"] == "route" and len(items) > 1:
@@ -259,7 +262,7 @@ def talk() -> None:
     how_it_thinks(guide)
     if tap and tap["id"] != st.session_state.get("last_tap"):
         st.session_state.last_tap = tap["id"]
-        if answer := guide.tap(tap["action"], place_id=tap.get("place_id"), styles=tap.get("styles", [])):
+        if answer := guide.tap(tap["action"], **{k: tap[k] for k in ("place_id", "styles", "picks", "stop") if k in tap}):
             st.session_state.replies = answer.number
         st.rerun()
     if st.session_state.get("polling") and not poll:

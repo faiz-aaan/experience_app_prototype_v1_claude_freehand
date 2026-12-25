@@ -15,11 +15,11 @@ from zoneinfo import ZoneInfo
 import anthropic
 import requests
 
-from . import prompt, web
+from . import plan, prompt, web
 from .config import Settings
 from .memory import KINDS, Memory, norm
 from .mixer import ADVENTURE
-from .places import Places
+from .places import Places, km
 from .styles import LABELS
 from .trace import Trace
 
@@ -77,6 +77,39 @@ TOOLS = [
                         "those in web notes. Only these come back."},
               "include_visited": {"type": "boolean", "description": "True only if they want to go back somewhere."},
           }, ["say_first", "query"]),
+    _tool("plan_stops",
+          "Plan an outing with two to five stops, such as biryani and then dessert, or coffee, a snack and dinner. Use it whenever "
+          "they want more than one kind of food or drink that they'd get at different places, even if they only say 'biryani and "
+          "some desserts'. It searches for every stop at the same time, looks for places close to each other, and puts all the "
+          "stops on their screen, so they can choose a place for each. For one meal with several dishes, or for 'biryani or pizza', "
+          "use find_places. To change a plan, call it again with every stop, in order.",
+          {
+              "say_first": {**_text, "description": "A few natural words to say aloud while you look."},
+              "title": {**_text, "description": "A heading, two to five words, such as 'Biryani, then dessert'."},
+              "stops": {"type": "array", "description": "In the order they'd go.", "items": {
+                  "type": "object", "additionalProperties": False, "required": ["what"], "properties": {
+                      "what": {**_text, "description": "What this stop is for, one to three words, such as 'Biryani'."},
+                      "query": {**_text, "description": "Only food words, as in find_places."},
+                      "google_search": {**_text, "description": "The wish for this stop as you would type it into Google Maps, without the area or city."},
+                      "near": {**_text, "description": "Only if this stop has its own area. A place id works too."},
+                      "place_id": {**_text, "description": "A place they've settled on for this stop. It isn't searched again."},
+                      "keep": {"type": "boolean", "description": "True to leave this stop as it is on the screen, while you change another."}}}},
+              "near": {**_text, "description": "An area for the whole plan, or 'me' for where they are now. Leave out if unknown."},
+              "max_km": {"type": "number", "description": "How far they'd go from there."},
+              "vegetarian": {"type": "boolean", "description": "True if anyone eating needs vegetarian food."},
+              "non_vegetarian": {"type": "boolean"},
+              "max_price_each": {"type": "number", "description": "The most each person wants to pay at one stop, in rupees."},
+              "more": {"type": "boolean", "description": "True when they want other places than those already shown."},
+          }, ["say_first", "stops"]),
+    _tool("update_plan",
+          "Choose places for the stops of the plan on the screen, when they tell you which they want. Set go to true once they agree "
+          "to the whole plan: it's then saved, and the route is shown.",
+          {
+              "picks": {"type": "array", "items": {
+                  "type": "object", "additionalProperties": False, "required": ["stop", "place_id"],
+                  "properties": {"stop": {"type": "integer", "description": "1 for the first stop."}, "place_id": _text}}},
+              "go": {"type": "boolean"},
+          }, ["picks"]),
     _tool("check_place",
           "Look closer at places you already found, to answer any question about them or to compare them. Gives their "
           "details and dated reviews from Google. You read those and work out the answer.",
@@ -158,6 +191,8 @@ def check(value, schema, where="input") -> str | None:
 
 def _for_record(result: dict) -> dict:
     """Leave Google's reviews out of the saved record: they aren't ours to keep. Say only how many there were."""
+    if "stops" in result:
+        return {**result, "stops": [_for_record(s) for s in result["stops"]]}
     if "places" not in result:
         return result
     kept = []
@@ -184,6 +219,7 @@ class Turn:
         self.done = False
         self.cancelled = False
         self.listed = False  # a search in this turn already put a list on the screen
+        self.planned = False  # this turn put a plan with several stops on the screen
         self.stuck = False  # the last search found nothing
         self.open_to_anything = True  # False when they only asked for more of the same
         self.wants_more = False  # they asked for something other than what they've seen
@@ -277,6 +313,16 @@ class Guide:
                              "with exactly these words as the query.)", how="tapped")
         if action == "other_styles":
             return self.hear("(Tapped 'Show me other styles' under the list.)", how="tapped")
+        if action in ("picks", "plan"):
+            self._pick({int(i): p for i, p in what.get("picks", {}).items()})
+            if action == "picks":  # they're still choosing, so there's nothing to say yet
+                return None
+            going = self._settle(by="you", why="Tapped to go with the plan")
+            return going and self.hear(f"I'll go with this plan: {going}. (Tapped on the screen. It's already saved as planned, and the route "
+                                       "is on the screen.)", how="tapped")
+        if action == "closer" and (stop := self._stop(what.get("stop"))) and (place := self.places.by_id.get(what.get("place_id"))):
+            return self.hear(f"Find {stop['what'].lower()} closer to {place['name']}. (Tapped on the screen. Use plan_stops: only "
+                             f"{stop['what']} changes, with near set to {place['id']}. Keep the other stops.)", how="tapped")
         place = self.places.by_id.get(what.get("place_id"))
         if place is None or place["id"] not in self._found:
             return None
@@ -288,6 +334,9 @@ class Guide:
             if self.screen and "items" in self.screen:
                 left = [i for i in self.screen["items"] if i["place"] is not place]
                 self.screen = {**self.screen, "items": left} if left else None
+            elif self.screen and "stops" in self.screen:
+                self._replace_stops([{**s, "items": [i for i in s["items"] if i["place"] is not place],
+                                      **{k: None for k in ("chosen", "suggested") if s[k] == place["id"]}} for s in self.screen["stops"]])
             return self.hear(f"Not {place['name']}. (Tapped 'Not for me'. It's saved and off the list. The rest of the list "
                              "is still there.)", how="tapped")
         return None
@@ -387,7 +436,13 @@ class Guide:
             step.set(lines=bool(text) + bool(said))
 
     def _mark_picks(self, turn: Turn, spoken: str) -> None:
-        """Move the places it just recommended aloud to the top of the list."""
+        """Move the places it just recommended aloud to the top of the list. In a plan, mark them in their stops."""
+        if turn.planned and self.screen and self.screen["kind"] == "plan":
+            for s in self.screen["stops"]:
+                named = [i["place"]["id"] for i in s["items"] if f" {norm(i['place']['name'])} " in spoken]
+                if len(named) == 1:
+                    s["suggested"] = named[0]
+            return
         if not turn.listed or not self.screen or self.screen["kind"] != "places":
             return
         items = [{**i, "pick": f" {norm(i['place']['name'])} " in spoken} for i in self.screen["items"]]
@@ -402,6 +457,10 @@ class Guide:
         t = datetime.now(ZoneInfo(self.places.city["timezone"]))
         where = f"near {self.places.nearest_area(self.here)}" if self.here else "not shared"
         on_screen = self.screen["title"] or self.screen["kind"] if self.screen else "nothing"
+        if self.screen and self.screen["kind"] == "plan":
+            on_screen += ", a plan. " + "; ".join(
+                f"Stop {n}, {s['what']}: " + (f"they chose {p['name']} ({p['id']})" if (p := self.places.by_id.get(s["chosen"])) else "not chosen yet")
+                for n, s in enumerate(self.screen["stops"], 1))
         return (f"<now>{t:%A %d %B %Y, %I:%M %p}. Their location: {where}. On the screen: {on_screen}. "
                 f"They are speaking {self.language}. Sparks for a twist: {', '.join(self.places.sparks(self.person))}.</now>\n")
 
@@ -543,16 +602,146 @@ class Guide:
             found = [self.places.by_id[p["id"]] for p in result["places"]]
             self.places.add_photos(found)
             self._shown.update(norm(p["name"]) for p in found)
-            items = [{"place": p, "why": p["known_for"], "km": d.get("km"), "lane": d.get("lane", "").split(":")[0],
-                      "new": d.get("newness", "")} for p, d in zip(found, result["places"])]
+            items = [self._item(d) for d in result["places"]]
             if turn.listed:  # a second search in the same turn adds to the list
                 known = {i["place"]["id"] for i in self.screen["items"]}
                 fresh = [i for i in items if i["place"]["id"] not in known]
                 items = fresh + self.screen["items"] if names else self.screen["items"] + fresh  # what it looked up by name comes first
                 title = self.screen["title"]
-            self.screen = {"kind": "places", "title": speakable(title) or "Places to try", "items": items[:12]}
-            turn.listed = True
+            if not turn.planned:  # a plan from this turn stays
+                self.screen = {"kind": "places", "title": speakable(title) or "Places to try", "items": items[:12]}
+                turn.listed = True
         return result
+
+    def _item(self, found: dict) -> dict:
+        """One place from a search, as the screen needs it."""
+        p = self.places.by_id[found["id"]]
+        return {"place": p, "why": p["known_for"], "km": found.get("km"), "lane": found.get("lane", "").split(":")[0], "new": found.get("newness", "")}
+
+    # Plans with several stops
+    def _do_plan_stops(self, turn: Turn, step, stops: list[dict], say_first: str = "", title: str = "", near: str = "",
+                       max_km: float | None = None, more: bool = False, **shared) -> dict:
+        if not 2 <= len(stops) <= 5:
+            return {"error": "A plan has two to five stops. For one kind of food, use find_places."}
+        if say_first and not turn.sentences:
+            turn.say(say_first)
+        before = {norm(s["what"]): s for s in self.screen["stops"]} if self.screen and self.screen["kind"] == "plan" else {}
+        seen = turn.seen if more or turn.wants_more else frozenset()
+
+        def look(stop: dict, around: str, reach: float | None) -> dict:
+            search = {"query": stop.get("query") or stop["what"], "google_search": stop.get("google_search", "")}
+            self._drop_times(turn, search)
+            search.update(near=around or None, max_km=reach, **shared)
+            shown = {**search, "near": self.places.by_id[around]["name"]} if around in self.places.by_id else search
+            with turn.trace.step("tool", tool="find_stop", input={"what": stop["what"], **{k: v for k, v in shown.items() if v}}) as also:
+                return self.places.find(self.person, here=self.here, seen=seen, tell=also.set, **search)
+
+        def first_look(stop: dict) -> tuple[list[dict], str | None, dict]:
+            """What can be chosen at this stop, what they've chosen already, and what to tell the AI about the search."""
+            old = before.get(norm(stop["what"]))
+            settled = stop.get("place_id")
+            if settled and settled not in self._found:
+                return [], None, {"problem": f"{settled} isn't a place you found."}
+            if settled:
+                items = old["items"] if old and any(i["place"]["id"] == settled for i in old["items"]) else [self._item({"id": settled})]
+                return items, settled, {}
+            if old and stop.get("keep"):
+                return old["items"], old["chosen"], {}
+            got = look(stop, stop.get("near") or near, max_km)
+            return [self._item(d) for d in got["places"]], None, got
+
+        with ThreadPoolExecutor(5) as pool:  # every stop at the same time
+            found = list(pool.map(first_look, stops))
+        options, chosen, got = (list(x) for x in zip(*found))
+
+        def best() -> list[dict | None]:
+            return plan.together([[i["place"] for i in items] for items in options], {i: self.places.by_id[c] for i, c in enumerate(chosen) if c})
+
+        way = best()
+        # With no area to go by, each stop's best places can be on opposite sides of the city. Then look again around the first one.
+        anchor = next((i for i, p in enumerate(way) if p), None)
+        far = [i for i, p in enumerate(way) if p and i != anchor and got[i] and self.places.locate(stops[i].get("near") or near, self.here)[0] is None
+               and plan.km(way[anchor]["at"], p["at"]) > plan.FAR]
+        if far and not turn.cancelled:
+            with ThreadPoolExecutor(5) as pool:
+                closer = list(pool.map(lambda i: look(stops[i], way[anchor]["id"], plan.FAR), far))
+            for i, result in zip(far, closer):
+                close = [self._item({**d, "km": None}) for d in result["places"]]
+                ids = {i["place"]["id"] for i in close}
+                options[i] = (close + [x for x in options[i] if x["place"]["id"] not in ids])[:8]
+            way = best()
+
+        places = [i["place"] for items in options for i in items]
+        self._found.update(p["id"] for p in places)
+        if not places:
+            turn.stuck = True
+            return {"error": "Nothing fits any of these stops. Be honest about that, then use offer_styles."}
+        if not turn.cancelled:
+            self.places.add_photos(list({p["id"]: p for p in places}.values()))
+            self._shown.update(norm(p["name"]) for p in places)
+            self.screen = {"kind": "plan", "title": speakable(title) or ", then ".join(s["what"] for s in stops), "id": f"{turn.number}.{step.row['id']}", "stops": [
+                {"what": speakable(s["what"]).capitalize(), "items": items, "chosen": c, "suggested": p and p["id"]}
+                for s, items, c, p in zip(stops, options, chosen, way)]}
+            turn.planned, turn.listed, turn.stuck = True, False, False
+        step.set(names=[p["name"] for p in way if p], km=round(plan.length(way), 1), again=[stops[i]["what"] for i in far])
+        suggested = [{"stop": n, "what": s["what"], "place_id": p["id"], "name": p["name"], "area": p["area"]}
+                     for n, (s, p) in enumerate(zip(stops, way), 1) if p]
+        return {
+            "stops": [{"stop": n, "what": s["what"], **{k: g[k] for k in ("problem", "area_not_recognised", "widened", "only_similar") if k in g},
+                       **({"they_chose": c} if c else {}), "places": self._for_plan(items, g)}
+                      for n, (s, items, c, g) in enumerate(zip(stops, options, chosen, got), 1)],
+            "goes_well_together": suggested, "km_between_them_in_all": f"about {plan.length(way):.1f}, straight line",
+            "next": "Everything is on their screen, stop by stop. Say aloud the one place you'd pick for each stop, in order, and how close they are "
+                    "to each other. Start from goes_well_together, but trust your own judgement. If a stop has no places, say so."}
+
+    def _for_plan(self, items: list[dict], got: dict) -> list[dict]:
+        """A stop's first few places for the AI, in the order of the screen."""
+        told = {d["id"]: d for d in got.get("places", [])}
+        return [told.get(p["id"]) or self.places.describe(p, None, {}, {}, None) for p in (i["place"] for i in items[:plan.LOOK_AT])]
+
+    def _stop(self, number) -> dict | None:
+        """A stop of the plan on the screen, counted from 0."""
+        stops = self.screen["stops"] if self.screen and self.screen["kind"] == "plan" else []
+        return stops[number] if isinstance(number, int) and 0 <= number < len(stops) else None
+
+    def _replace_stops(self, stops: list[dict]) -> None:
+        self.screen = {**self.screen, "stops": stops}
+
+    def _pick(self, picks: dict[int, str | None]) -> list[int]:
+        """Note what they chose at each stop. Returns the stops where that place isn't on offer."""
+        if not self.screen or self.screen["kind"] != "plan":
+            return list(picks)
+        fits = {i: p for i, p in picks.items() if (s := self._stop(i)) and (p is None or any(x["place"]["id"] == p for x in s["items"]))}
+        self._replace_stops([{**s, "chosen": fits.get(i, s["chosen"])} for i, s in enumerate(self.screen["stops"])])
+        return [i for i in picks if i not in fits]
+
+    def _settle(self, by: str, why: str) -> str:
+        """Save every chosen stop as planned, and show the route. Returns the plan in words, or nothing if no stop was chosen."""
+        stops = [(s["what"], self.places.by_id[s["chosen"]]) for s in self.screen["stops"] if s["chosen"]] if self._stop(0) else []
+        if not stops:
+            return ""
+        for _, p in stops:
+            self.memory.log_visit(self.person, p, "planned", by=by, why=why)
+        items = []
+        for n, (what, p) in enumerate(stops):
+            away = km(stops[n - 1][1]["at"], p["at"]) if n else 0
+            items.append({"place": p, "why": what + (f", {'about ' if not p['exact'] else ''}{away:.1f} km from the last stop" if n else "")})
+        self.screen = {"kind": "route", "title": self.screen["title"], "items": items}
+        return ", then ".join(f"{p['name']} for {what.lower()}" for what, p in stops)
+
+    def _do_update_plan(self, turn: Turn, step, picks: list[dict], go: bool = False) -> dict:
+        if not self._stop(0):
+            return {"error": "There is no plan on the screen. Use plan_stops first."}
+        if wrong := self._pick({p["stop"] - 1: p["place_id"] for p in picks}):
+            return {"error": f"Not on offer at stop {', '.join(str(i + 1) for i in wrong)}. Use place ids from that stop, or plan_stops with place_id."}
+        self.screen["id"] = f"{turn.number}.{step.row['id']}"  # so the page takes these over from what was tapped before
+        chosen = [self.places.by_id[s["chosen"]]["name"] if s["chosen"] else None for s in self.screen["stops"]]
+        step.set(names=[c for c in chosen if c])
+        if go:
+            going = self._settle(by="guide", why=self._last)
+            return {"ok": True, "saved_as_planned": going} if going else {"error": "Nothing is chosen yet."}
+        left = [s["what"] for s in self.screen["stops"] if not s["chosen"]]
+        return {"ok": True, "chosen": [c for c in chosen if c], "still_to_choose": left}
 
     def _drop_times(self, turn: Turn, search: dict) -> None:
         """The AI likes to add "breakfast" to a search because it's morning. Keep that only if they brought it up."""

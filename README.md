@@ -73,12 +73,13 @@ When Google can't answer, or you ask what's new, the guide can search the web th
 | `guide/voice/` | The moving shape, and listening and speaking in the browser |
 | `guide/meter/` | The cost card |
 | `guide/trace.py`, `guide/inside/` | The record of each reply's steps, and the How it thinks panel |
-| `guide/screen/` | The list, style cards, routes and notes |
+| `guide/screen/` | The list, style cards, plans, routes and notes |
 | `guide/styles.py` | The kinds of food on the style cards |
 | `guide/agent.py` | The conversation with Claude and the tools it can use |
 | `guide/prompt.py` | The guide's character and rules |
 | `guide/places.py` | Finds places and applies the firm rules: visited, diet, budget, distance, something new |
 | `guide/mixer.py` | Decides how much luck, how many hidden gems and which twists go in a list |
+| `guide/plan.py` | For several stops, such as biryani and then dessert: which places go well together |
 | `guide/speech.py` | Voice mode: turns recordings into words, and sentences into sound |
 | `guide/web.py` | Searches the web when Google can't answer |
 | `guide/report.py` | Writes the file you get from **Download chat** |
@@ -95,7 +96,7 @@ pytest
 
 The tests use a stand-in for Claude, so they cost nothing.
 
-`checks/` tries the guide on 32 very different requests, such as a first date, an allergy, a food crawl and Tamil mixed with English:
+`checks/` tries the guide on 37 very different requests, such as a first date, an allergy, a food crawl and Tamil mixed with English:
 
 | Command | What it does | Cost |
 |---|---|---|

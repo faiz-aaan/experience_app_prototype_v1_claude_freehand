@@ -45,6 +45,25 @@ dt{color:var(--soft)}dd{margin:0}
 .wide{margin-top:14px}
 .n{width:1.1em;text-align:center;font-size:2.2rem;font-weight:600;letter-spacing:-.05em}
 
+.idea{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px;padding:14px 14px 14px 20px;border-radius:24px;background:#ffe08a}
+.idea p{margin:0;line-height:1.45}.idea em{margin-inline-end:10px;padding:4px 10px;border-radius:99px;background:var(--ink);color:#fff;font-size:.8rem;font-style:normal}
+.idea .plain{flex:none}
+.stops{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.stops>li{border-bottom:1px solid var(--line)}
+.stop{display:flex;align-items:center;gap:16px;width:100%;min-height:76px;padding:12px 4px;border:0;background:none;text-align:start}
+.stop:disabled{cursor:default}
+.stop .n{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:1.1rem;letter-spacing:0;box-shadow:inset 0 0 0 2px var(--ink)}
+.done .stop .n{background:#d2e85a}
+.stop b{color:var(--ink)}
+.turn{flex:none;font-weight:600;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.stop:hover .turn{text-decoration-thickness:2px}
+.options{padding:2px 0 22px}
+.options .acts{margin-top:12px}.options .acts:empty{display:none}
+.order{margin:0 0 10px;color:var(--soft);font-size:.95rem}
+.choice{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.choice .more{grid-column:1/-1}
+.choose{margin-inline-end:16px}.choose:hover{background:var(--ink);color:#fff}
+
 .styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(46cqw,190px),1fr));gap:10px}
 .style{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:14px 16px 16px;border:0;border-radius:24px;text-align:start;transition:transform .2s}
 .style:active{transform:scale(.98)}
@@ -60,6 +79,9 @@ dt{color:var(--soft)}dd{margin:0}
   .pic.small{width:92px;height:92px}.row{gap:14px;align-items:flex-start}.name{font-size:1.14rem}
   .more{padding:4px 14px 16px}
   .row>.plain{display:none}
+  .idea{flex-direction:column;align-items:flex-start;padding:16px}
+  .choice .row{padding-inline-end:4px}
+  .choose{align-self:end;margin:0 10px 10px 0;padding:0 16px;min-height:44px}
 }
 @keyframes arrive{from{opacity:0;transform:translateY(24px)}}
 @media(prefers-reduced-motion:reduce){section.arrive{animation:none}.art{transition:none}}

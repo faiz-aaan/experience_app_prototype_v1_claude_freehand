@@ -5,6 +5,9 @@ const COLOUR = { heard: "#f6f6f0", memory: "#ff8fb8", think: "#ff8a5c", search: 
 // What each tool is, in words: while it runs, once it's done, and as a decision.
 const TOOL = {
   find_places: ["Searching for places", "Searched for places", "search for places", "search"],
+  plan_stops: ["Planning the stops", "Planned the stops", "plan several stops", "screen"],
+  find_stop: ["Searching for one stop", "Searched for one stop", "search for one stop", "search"],
+  update_plan: ["Updating the plan", "Updated the plan", "update the plan", "screen"],
   look_up_names: ["Looking up the names from the web", "Looked up the names from the web", "look up names", "search"],
   check_place: ["Looking closer", "Looked closer at a few places", "look closer at a place", "search"],
   search_web: ["Searching the web", "Searched the web", "search the web", "web"],
@@ -116,7 +119,16 @@ function describe(s) {
   let line = "";
   let body = [];
   let title = live ? doing : done;
-  if (s.tool === "find_places" || s.tool === "look_up_names") {
+  if (s.tool === "plan_stops") {
+    line = `${and((a.stops || []).map((x) => x.what))}, all at the same time.`;
+    if (s.names) {
+      body = [block("Goes well together", "", chips(s.names)), text("p", `It tried every combination of the top five places at each stop. This one is high on each list with little travel, about ${s.km} km in all.`, "say")];
+      if (s.again?.length) body.push(text("p", `The first results for ${and(s.again)} were far away, so it looked again closer to the first stop.`, "say"));
+    }
+  } else if (s.tool === "update_plan") {
+    if (s.names) body = [chips(s.names)];
+  } else if (s.tool === "find_places" || s.tool === "find_stop" || s.tool === "look_up_names") {
+    if (s.tool === "find_stop") title = `${live ? "Searching" : "Searched"} for ${a.what.toLowerCase()}`;
     line = s.checked === undefined ? `Looking for ${a.query || and(a.names || []) || "anything good"}` : `${many(s.kept, "place")} made the list, out of ${many(s.checked, "place")} looked at.`;
     body = searchBlocks(s);
   } else if (s.tool === "check_place") {
@@ -248,7 +260,7 @@ class Panel {
     run.inner.hidden = !open;
     run.head.ariaExpanded = String(open);
     const heard = t.steps.find((s) => s.kind === "heard");
-    const searches = t.steps.filter((s) => s.tool === "find_places" || s.tool === "look_up_names" || s.tool === "search_web").length;
+    const searches = t.steps.filter((s) => ["find_places", "find_stop", "look_up_names", "search_web"].includes(s.tool)).length;
     run.clock = text("span", t.done ? secs(t.seconds) : "", "time");
     const foot = t.done ? [t.stopped ? "Stopped early" : t.first_words !== null ? `First words after ${secs(t.first_words)}` : "", many(t.steps.length, "step"), searches ? many(searches, "search", "searches") : "", usd(t.cost)] : ["Working on it"];
     run.head.replaceChildren(text("b", heard?.text || "You opened the app"), run.clock, text("span", foot.filter(Boolean).join(" · ")));

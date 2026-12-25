@@ -1,0 +1,122 @@
+import json
+import threading
+
+import pytest
+
+from guide import plan
+from guide.report import report
+from tests.test_agent import tool_results
+
+PLAN = ("plan_stops", {"say_first": "On it.", "stops": [{"what": "Biryani"}, {"what": "Dessert", "query": "dessert"}]})
+
+
+def place(id, x):
+    return {"id": id, "at": [13.0, 80.0 + x / 108.4]}  # x is kilometres to the east
+
+
+def chosen(guide):
+    return [s["chosen"] for s in guide.screen["stops"]]
+
+
+def ids(guide, stop):
+    return [i["place"]["id"] for i in guide.screen["stops"][stop]["items"]]
+
+
+def test_the_combination_weighs_rank_against_travel():
+    near, far, home = place("near", 1), place("far", 9), place("home", 0)
+    assert plan.together([[home], [far, near]]) == [home, near]
+    assert plan.together([[home], [place("a", 1.2), near]])[1]["id"] == "a"  # a tiny detour isn't worth a worse place
+    assert plan.together([[home], [home, near]]) == [home, near]  # never the same place twice
+    assert plan.together([[], [far]]) == [None, far]
+    assert plan.together([[home, far], [place("b", 9)]], {0: home})[0] is home
+
+
+def test_every_stop_is_searched_at_the_same_time(claude, guide, ask, monkeypatch):
+    both, find = threading.Barrier(2, timeout=5), guide.places.find
+
+    def slow(*args, **kwargs):
+        if not kwargs.get("near"):
+            both.wait()  # fails unless the two searches run together
+        return find(*args, **kwargs)
+    monkeypatch.setattr(guide.places, "find", slow)
+    claude.script = [[PLAN], ["There you go."]]
+    ask("biryani and some desserts")
+    got = tool_results(claude.requests[1])[0]
+    assert [s["what"] for s in got["stops"]] == ["Biryani", "Dessert"] and guide.screen["kind"] == "plan"
+    by_id = guide.places.by_id
+    assert "biryani" in by_id[ids(guide, 0)[0]]["cuisines"] or "biryani" in by_id[ids(guide, 0)[0]]["known_for"].lower()
+    assert len(got["goes_well_together"]) == 2 and float(got["km_between_them_in_all"].split()[1].strip(",")) <= plan.FAR
+    assert {"find_stop", "plan_stops"} <= {s.get("tool") for s in guide.traces[-1].snapshot()["steps"]}
+
+
+def test_picking_and_going_costs_no_ai_until_the_end(claude, guide, ask, memory):
+    claude.script = [[PLAN], ["Here."], ["Enjoy!"]]
+    ask("biryani and dessert")
+    a, b = ids(guide, 0)[1], ids(guide, 1)[0]
+    assert guide.tap("picks", picks={"0": a, "1": None}) is None and chosen(guide) == [a, None]
+    assert guide.tap("picks", picks={"0": "p99999", "1": b}) is None and chosen(guide) == [a, b]
+    assert len(claude.requests) == 2
+    assert guide.tap("plan", picks={"0": a, "1": b})
+    guide._thread.join(10)
+    assert guide.screen["kind"] == "route" and [i["place"]["id"] for i in guide.screen["items"]] == [a, b]
+    assert {v["name"] for v in memory.visits("asha")} == {guide.places.by_id[i]["name"] for i in (a, b)}
+    assert "I'll go with this plan" in json.dumps(claude.requests[2]["body"]["messages"][-1])
+
+
+def test_choosing_by_voice(claude, guide, ask, memory):
+    claude.script = [[PLAN], ["Here."]]
+    ask("biryani and dessert")
+    a, b = ids(guide, 0)[0], ids(guide, 1)[2]
+    claude.script = [[("update_plan", {"picks": [{"stop": 1, "place_id": a}]})], ["Good."], [("update_plan", {"picks": [{"stop": 2, "place_id": "p1x"}]})], ["Hm."],
+                     [("update_plan", {"picks": [{"stop": 2, "place_id": b}], "go": True})], ["Done."]]
+    ask("the first biryani one")
+    assert chosen(guide) == [a, None] and tool_results(claude.requests[3])[0]["still_to_choose"] == ["Dessert"]
+    ask("and that one")
+    assert "error" in tool_results(claude.requests[5])[0] and f"they chose {guide.places.by_id[a]['name']}" in json.dumps(claude.requests[4]["body"]["messages"][-1])
+    ask("yes, go")
+    assert guide.screen["kind"] == "route" and len(memory.visits("asha")) == 2
+    assert "Updated the plan" in report(memory, "asha", guide.settings, guide.places)
+
+
+def test_one_stop_changes_and_the_other_stays(claude, guide, ask):
+    claude.script = [[PLAN], ["Here."]]
+    ask("biryani and dessert")
+    first, before = ids(guide, 0), set(ids(guide, 1))
+    guide.tap("picks", picks={"0": first[1]})
+    claude.script = [[("plan_stops", {"say_first": "Sure.", "stops": [{"what": "Biryani", "keep": True}, {"what": "Dessert"}]})], ["Look."]]
+    ask("show me other dessert places")
+    assert ids(guide, 0) == first and chosen(guide) == [first[1], None]
+    assert ids(guide, 1) and not before & set(ids(guide, 1))
+
+
+def test_turning_a_place_down_takes_it_out_of_its_stop(claude, guide, ask):
+    claude.script = [[PLAN], ["Here."], ["Fair enough."]]
+    ask("biryani and dessert")
+    gone = ids(guide, 0)[0]
+    guide.tap("picks", picks={"0": gone})
+    guide.tap("no", place_id=gone)
+    guide._thread.join(10)
+    assert gone not in ids(guide, 0) and chosen(guide)[0] is None
+
+
+def test_looking_closer_is_asked_with_the_place(claude, guide, ask):
+    claude.script = [[PLAN], ["Here."], ["Okay."]]
+    ask("biryani and dessert")
+    a = ids(guide, 0)[0]
+    guide.tap("closer", stop=1, place_id=a)
+    guide._thread.join(10)
+    assert f"near set to {a}" in json.dumps(claude.requests[2]["body"]["messages"][-1])
+
+
+@pytest.mark.parametrize("stops", [[{"what": "Biryani"}], [{"what": "x"}] * 6])
+def test_a_plan_needs_two_to_five_stops(claude, guide, ask, stops):
+    claude.script = [[("plan_stops", {"say_first": "Hm.", "stops": stops})], ["Okay."]]
+    ask("plan")
+    assert "error" in tool_results(claude.requests[1])[0] and guide.screen is None
+
+
+def test_a_stop_with_nothing_is_said_so(claude, guide, ask):
+    claude.script = [[("plan_stops", {"say_first": "Hm.", "stops": [{"what": "Biryani"}, {"what": "Qwertyuiop"}]})], ["Only one."]]
+    ask("biryani and qwertyuiop")
+    got = tool_results(claude.requests[1])[0]
+    assert got["stops"][1]["places"] == [] and len(got["goes_well_together"]) == 1
