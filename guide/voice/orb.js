@@ -83,7 +83,19 @@ class Orb {
     }));
   }
 
+  // While a reply is on its way, ask for the next look only after the last one arrived. Streamlit's own timer doesn't wait,
+  // and on a busy computer its refreshes overlapped and crashed the page.
+  refresh(wait) {
+    clearTimeout(this.ticking);
+    if (!wait) return;
+    this.ticking = setTimeout(() => {
+      this.emit("tick", { at: Date.now() });
+      this.refresh(3000); // in case that one got lost
+    }, wait);
+  }
+
   send(type, more = {}) {
+    clearTimeout(this.ticking);
     this.set("thinking");
     const cut = this.cut;
     this.cut = null;
@@ -358,6 +370,7 @@ class Orb {
   update(data, emit) {
     this.data = data;
     this.emit = emit;
+    this.refresh(data.poll ? 300 : 0);
     if (data.heard && this.started) this.understood(data.heard);
     if (data.turn && data.turn !== this.turn) {
       this.turn = data.turn;

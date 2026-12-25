@@ -21,13 +21,14 @@ class Card {
     this.note = el("div", { className: "note" });
     this.root = el("button", { type: "button", className: "card" },
       el("div", { className: "top" }, this.amount, this.of, this.percent), this.bar, this.more, this.note);
-    this.root.onclick = () => this.fold(!this.folded);
+    this.root.onclick = () => this.fold(!this.folded, !this.tight);
     this.parts = {};
     this.shown = 0;
     let folded = matchMedia("(max-width: 820px), (max-height: 690px)").matches;
     try {
       folded = JSON.parse(localStorage.getItem("food-guide-cost-folded")) ?? folded;
     } catch { /* start with the usual size */ }
+    this.usual = folded;
     this.fold(folded, false);
     parent.append(this.root);
   }
@@ -37,6 +38,7 @@ class Card {
     this.root.classList.toggle("small", folded);
     this.root.setAttribute("aria-expanded", String(!folded));
     try {
+      if (keep) this.usual = folded;
       if (keep) localStorage.setItem("food-guide-cost-folded", String(folded));
     } catch { /* it's only a preference */ }
   }
@@ -55,7 +57,11 @@ class Card {
     step(began);
   }
 
-  update({ spent, limit, parts, turn, google }) {
+  update({ spent, limit, parts, turn, google, tight }) {
+    if (tight !== this.tight) {  // less room beside the "How it thinks" panel
+      this.tight = tight;
+      this.fold(tight || this.usual, false);
+    }
     const key = JSON.stringify([spent, limit, parts, turn, google]);
     if (key === this.key) return;
     this.key = key;

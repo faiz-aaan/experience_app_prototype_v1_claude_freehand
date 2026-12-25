@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS suggested(person TEXT, place_key TEXT, name TEXT, at 
 CREATE TABLE IF NOT EXISTS talk(id INTEGER PRIMARY KEY, person TEXT, who TEXT, text TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, person TEXT, kind TEXT, body TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS spend(at TEXT, usd REAL, what TEXT);
+CREATE TABLE IF NOT EXISTS changes(id INTEGER PRIMARY KEY, person TEXT, ref TEXT, did TEXT, kind TEXT, value TEXT,
+  was TEXT, by TEXT, why TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, body TEXT, at TEXT);
 """
 
@@ -64,48 +66,84 @@ class Memory:
     def facts(self, person: str) -> list[dict]:
         return self._all("SELECT * FROM facts WHERE person=? ORDER BY id", person)
 
-    def remember(self, person: str, kind: str, value: str) -> int:
+    def remember(self, person: str, kind: str, value: str, why: str = "") -> int:
+        """`why` is what they said that led to this."""
         value = value.strip()
         with closing(self._open()) as db, db:
-            if kind in SINGLE:
-                db.execute("DELETE FROM facts WHERE person=? AND kind=?", (person, kind))
-            else:
-                db.execute(
-                    "DELETE FROM facts WHERE person=? AND kind=? AND lower(value)=lower(?)",
-                    (person, kind, value),
-                )
-            return db.execute(
+            where = "person=? AND kind=?" + ("" if kind in SINGLE else " AND lower(value)=lower(?)")
+            what = (person, kind) if kind in SINGLE else (person, kind, value)
+            was = [r["value"] for r in db.execute(f"SELECT value FROM facts WHERE {where}", what)]
+            db.execute(f"DELETE FROM facts WHERE {where}", what)
+            new = db.execute(
                 "INSERT INTO facts(person,kind,value,at) VALUES(?,?,?,?)",
                 (person, kind, value, now().isoformat()),
             ).lastrowid
+            did = "added" if not was else "kept" if norm(was[0]) == norm(value) else "changed"
+            self._log(db, person, f"fact {new}", did, kind, value, was[0] if did == "changed" else "", "guide", why)
+            return new
 
-    def forget_fact(self, person: str, fact_id: int) -> bool:
-        return self._run("DELETE FROM facts WHERE person=? AND id=?", person, fact_id) > 0
+    def forget_fact(self, person: str, fact_id: int, by: str = "you", why: str = "") -> bool:
+        rows = self._all("SELECT kind, value FROM facts WHERE person=? AND id=?", person, fact_id)
+        if not rows:
+            return False
+        kind, value = rows[0]["kind"], rows[0]["value"]
+        with closing(self._open()) as db, db:
+            db.execute("DELETE FROM facts WHERE person=? AND id=?", (person, fact_id))
+            # Forgotten means forgotten, so the log of changes loses the words too.
+            db.execute("UPDATE changes SET value='', was='', why='' WHERE person=? AND kind=? AND (?=1 OR lower(value)=lower(?))",
+                       (person, kind, int(kind in SINGLE), value))
+            self._log(db, person, f"fact {fact_id}", "forgot", kind, "", "", by, why)
+        return True
+
+    @staticmethod
+    def _log(db, person: str, ref: str, did: str, kind: str, value: str, was: str, by: str, why: str) -> None:
+        db.execute("INSERT INTO changes(person,ref,did,kind,value,was,by,why,at) VALUES(?,?,?,?,?,?,?,?,?)",
+                   (person, ref, did, kind, value, was, by, why[:200], now().isoformat()))
+
+    def changes(self, person: str, limit: int = 30) -> list[dict]:
+        """Every change to the memory, the newest first."""
+        return self._all("SELECT * FROM changes WHERE person=? ORDER BY id DESC LIMIT ?", person, limit)
 
     def forget_everything(self, person: str) -> None:
-        for table in ("facts", "visits", "suggested", "talk", "events"):
+        for table in ("facts", "visits", "suggested", "talk", "events", "changes"):
             self._run(f"DELETE FROM {table} WHERE person=?", person)
 
     # Places
     def visits(self, person: str) -> list[dict]:
         return self._all("SELECT * FROM visits WHERE person=? ORDER BY id DESC", person)
 
-    def log_visit(self, person: str, place: dict, status: str, rating=None, note: str = "") -> None:
+    def log_visit(self, person: str, place: dict, status: str, rating=None, note: str = "",
+                  by: str = "guide", why: str = "") -> None:
         """Record a plan or a visit. An outcome closes the open plan for the same place."""
         with closing(self._open()) as db, db:
+            planned = db.execute("SELECT 1 FROM visits WHERE person=? AND place_key=? AND status='planned'", (person, place["key"])).fetchone()
             db.execute(
                 "DELETE FROM visits WHERE person=? AND place_key=? AND status='planned'",
                 (person, place["key"]),
             )
-            db.execute(
+            new = db.execute(
                 "INSERT INTO visits(person,place_key,name,area,cuisines,status,rating,note,at)"
                 " VALUES(?,?,?,?,?,?,?,?,?)",
                 (person, place["key"], place["name"], place.get("area") or "",
                  ",".join(place.get("cuisines") or []), status, rating, note, now().isoformat()),
-            )
+            ).lastrowid
+            self._log(db, person, f"visit {new}", "changed" if planned and status != "planned" else "added", status, place["name"],
+                      "planned" if planned and status != "planned" else "", by, why)
 
-    def forget_visit(self, person: str, visit_id: int) -> bool:
-        return self._run("DELETE FROM visits WHERE person=? AND id=?", person, visit_id) > 0
+    def forget_visit(self, person: str, visit_id: int, by: str = "you") -> bool:
+        rows = self._all("SELECT name, status FROM visits WHERE person=? AND id=?", person, visit_id)
+        if not rows:
+            return False
+        with closing(self._open()) as db, db:
+            db.execute("DELETE FROM visits WHERE person=? AND id=?", (person, visit_id))
+            db.execute("UPDATE changes SET value='', was='', why='' WHERE person=? AND ref LIKE 'visit %' AND value=?", (person, rows[0]["name"]))
+            self._log(db, person, f"visit {visit_id}", "forgot", rows[0]["status"], "", "", by, "")
+        return True
+
+    def suggestions(self, person: str, days: int = 21) -> list[dict]:
+        """Places it suggested lately, by name, the newest first."""
+        since = (now() - timedelta(days=days)).isoformat()
+        return self._all("SELECT name, max(at) at FROM suggested WHERE person=? AND at>? GROUP BY place_key ORDER BY at DESC", person, since)
 
     def note_suggested(self, person: str, places: list[dict]) -> None:
         for p in places:

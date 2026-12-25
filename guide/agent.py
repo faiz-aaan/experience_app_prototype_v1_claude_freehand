@@ -7,6 +7,7 @@ import logging
 import re
 import threading
 import time
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -20,6 +21,7 @@ from .memory import KINDS, Memory, norm
 from .mixer import ADVENTURE
 from .places import Places
 from .styles import LABELS
+from .trace import Trace
 
 log = logging.getLogger(__name__)
 
@@ -177,6 +179,7 @@ class Turn:
 
     def __init__(self, number: int):
         self.number = number
+        self.trace = Trace(number)
         self.sentences: list[str] = []
         self.done = False
         self.cancelled = False
@@ -232,6 +235,10 @@ class Guide:
         self._thread: threading.Thread | None = None
         self._count = 0
         self._said = ""  # what they've said lately
+        self._last = ""  # the very last thing they said, kept beside anything saved because of it
+        self.traces: deque[Trace] = deque(maxlen=8)  # how the last replies came about, for the "How it thinks" panel
+        self.show_thoughts = False  # ask for a summary of its thinking. The page turns this on while the panel is open.
+        self._thoughts_refused = False
         if settings.provider == "openrouter":
             # OpenRouter speaks the Anthropic Messages API and takes its key as a bearer token.
             self.client = anthropic.Anthropic(
@@ -246,11 +253,16 @@ class Guide:
         self._note("said" if text else "opened", text=text, language=self.language, **how)
         self._count += 1
         self.turn = turn = Turn(self._count)
+        self.traces.append(turn.trace)
+        self._last = text or ""
         turn.seen = frozenset(self._shown)
         turn.wants_more = bool(text and how.get("how") != "tapped" and MORE.search(text))
         self._said = f"{self._said} {text or ''}"[-4000:]
         turn.mentions_time = bool(re.search(_when, self._said, re.I)) or not self._said.isascii()  # other languages have their own words
         turn.open_to_anything = not turn.wants_more or bool(OPEN.search(text))
+        with turn.trace.step("heard", text=text or "", how=how.get("how", "typed") if text else "opened", sure=how.get("sure"),
+                             listened=how.get("listened"), language=self.language):
+            pass
         self._thread = threading.Thread(target=self._answer, args=(turn, text), daemon=True)
         self._thread.start()
         return turn
@@ -269,10 +281,10 @@ class Guide:
         if place is None or place["id"] not in self._found:
             return None
         if action == "going":
-            self.memory.log_visit(self.person, place, "planned")
+            self.memory.log_visit(self.person, place, "planned", by="you", why="Tapped 'I'll go here'")
             return self.hear(f"I'll go to {place['name']}. (Tapped on the screen, and already saved as planned.)", how="tapped")
         if action == "no":
-            self.memory.log_visit(self.person, place, "turned down")
+            self.memory.log_visit(self.person, place, "turned down", by="you", why="Tapped 'Not for me'")
             if self.screen and "items" in self.screen:
                 left = [i for i in self.screen["items"] if i["place"] is not place]
                 self.screen = {**self.screen, "items": left} if left else None
@@ -291,17 +303,23 @@ class Guide:
         added: list[dict] = []
         try:
             if self.memory.spent() >= self.settings.spend_limit:
+                with turn.trace.step("problem", what=f"The ${self.settings.spend_limit:g} spending limit is reached, so the AI wasn't asked."):
+                    pass
                 turn.say("I've reached the spending limit you set for me, so I have to stop here. "
                          "You can raise it in the dot env file.")
                 return
-            if not self.messages or len(json.dumps(self.messages, default=str)) > MAX_HISTORY_CHARS:
-                self.messages, self._found = [], set()
-                self.system = prompt.SYSTEM.format(
-                    city=self.places.city["city"], memory=self.memory.summary(self.person))
-            added.append({"role": "user", "content": self._situation() + (text or self._opening())})
+            with turn.trace.step("recall") as step:
+                if fresh := not self.messages or len(json.dumps(self.messages, default=str)) > MAX_HISTORY_CHARS:
+                    self.messages, self._found = [], set()
+                    self.system = prompt.SYSTEM.format(
+                        city=self.places.city["city"], memory=self.memory.summary(self.person))
+                situation = self._situation()
+                added.append({"role": "user", "content": situation + (text or self._opening())})
+                step.set(fresh=fresh, remembered=self.memory.summary(self.person, talk=fresh), situation=re.sub(r"</?now>", "", situation).strip(),
+                         facts=len(self.memory.facts(self.person)), visits=len(self.memory.visits(self.person)), earlier=len(self.messages))
             self._loop(turn, added)
             if turn.stuck and not turn.cancelled:  # never leave them with nothing to go on
-                self._do_offer_styles(turn, "What sounds good instead?")
+                self._run(turn, "offer_styles", {"title": "What sounds good instead?"})
         except anthropic.AuthenticationError as e:
             self._note("problem", what=f"API error {e.status_code}")
             turn.say("My key isn't being accepted. Could you check the one in the dot env file?")
@@ -329,10 +347,14 @@ class Guide:
             turn.flush()
             self._note("reply", text=" ".join(turn.sentences), first_words=turn.first_words, seconds=turn.seconds,
                        cost=turn.cost, stopped_early=turn.cancelled)
+            turn.trace.finish(cost=turn.cost, first_words=turn.first_words, stopped=turn.cancelled, said=" ".join(turn.sentences))
             turn.done = True
 
     def _note(self, kind: str, **body) -> None:
         """Keep a record for the download. Losing one must never spoil the conversation."""
+        if kind == "problem" and self.turn:
+            with self.turn.trace.step("problem", **body):
+                pass
         try:
             self.memory.add_event(self.person, kind, **body)
         except Exception:
@@ -352,14 +374,17 @@ class Guide:
             if m["role"] == "assistant" and isinstance(m["content"], list):
                 m["content"] = [b for b in m["content"] if b["type"] not in ("thinking", "redacted_thinking")]
         self.messages += [m for m in added if m["content"]]
-        if text:
-            self.memory.add_talk(self.person, "them", text)
-        if said:
-            self.memory.add_talk(self.person, "you", said)
-            spoken = f" {norm(said)} "
-            self._mark_picks(turn, spoken)
-            self.memory.note_suggested(self.person, [
-                p for p in (self.places.by_id[i] for i in self._found) if f" {norm(p['name'])} " in spoken])
+        with turn.trace.step("noted") as step:
+            if text:
+                self.memory.add_talk(self.person, "them", text)
+            if said:
+                self.memory.add_talk(self.person, "you", said)
+                spoken = f" {norm(said)} "
+                self._mark_picks(turn, spoken)
+                named = [p for p in (self.places.by_id[i] for i in self._found) if f" {norm(p['name'])} " in spoken]
+                self.memory.note_suggested(self.person, named)
+                step.set(suggested=[p["name"] for p in named])
+            step.set(lines=bool(text) + bool(said))
 
     def _mark_picks(self, turn: Turn, spoken: str) -> None:
         """Move the places it just recommended aloud to the top of the list."""
@@ -408,6 +433,25 @@ class Guide:
             added.append({"role": "user", "content": results})
 
     def _ask(self, turn: Turn, added: list[dict], last: bool):
+        """One call to the AI. It answers in words, asks for tools, or both."""
+        s = self.settings
+        with turn.trace.step("think", model=s.model, effort=s.effort, history=len(self.messages + added)) as step:
+            thoughts = self.show_thoughts and not self._thoughts_refused
+            try:
+                reply = self._stream(turn, step, added, last, thoughts)
+            except anthropic.BadRequestError:
+                if not thoughts:
+                    raise
+                # Seeing the thinking is only a nice extra, so carry on without it.
+                self._thoughts_refused = True
+                reply = self._stream(turn, step, added, last, False)
+            if reply is None:
+                step.end("stopped")
+            else:
+                step.set(stop=reply.stop_reason, tools=[{"name": b.name, "input": b.input} for b in reply.content if b.type == "tool_use"])
+        return reply
+
+    def _stream(self, turn: Turn, step, added: list[dict], last: bool, thoughts: bool):
         s = self.settings
         extra = {"provider": {"order": ["anthropic"]}} if s.provider == "openrouter" else None
         cost = None
@@ -416,42 +460,54 @@ class Guide:
             tool_choice={"type": "none"} if last else {"type": "auto"},
             output_config={"effort": s.effort}, cache_control={"type": "ephemeral"},
             messages=self.messages + added, extra_body=extra,
+            **({"thinking": {"type": "adaptive", "display": "summarized"}} if thoughts else {}),
         ) as stream:
             for event in stream:
                 if turn.cancelled:
                     # Usage isn't final yet, so record what the start of the reply reported.
-                    self._charge(turn, stream.current_message_snapshot.usage)
+                    self._charge(turn, step, stream.current_message_snapshot.usage)
                     return None
                 if event.type == "text":
                     turn.feed(event.text)
+                    step.add("text", event.text)
+                elif event.type == "thinking":
+                    step.add("thought", event.thinking)
                 elif event.type == "message_delta":
                     cost = getattr(event.usage, "cost", None)  # OpenRouter reports the real cost here
             reply = stream.get_final_message()
-        self._charge(turn, reply.usage, cost)
+        self._charge(turn, step, reply.usage, cost)
         return reply
 
-    def _charge(self, turn: Turn, usage, reported=None) -> None:
+    def _charge(self, turn: Turn, step, usage, reported=None) -> None:
         if not isinstance(reported, (int, float)):
             pin, pout = self.settings.price
             reported = ((usage.input_tokens or 0) * pin + (usage.cache_creation_input_tokens or 0) * pin * 1.25
                         + (usage.cache_read_input_tokens or 0) * pin * 0.1 + (usage.output_tokens or 0) * pout) / 1e6
         turn.cost += reported
         self.memory.add_spend(reported)
+        step.set(cost=reported, tokens={"new": (usage.input_tokens or 0) + (usage.cache_creation_input_tokens or 0),
+                                        "reused": usage.cache_read_input_tokens or 0, "written": usage.output_tokens or 0})
 
     # Tools
     def _use(self, turn: Turn, name: str, args) -> tuple[dict, bool]:
-        if name not in _SCHEMAS:
-            return {"error": f"There is no tool called {name}."}, True
-        if problem := check(args, _SCHEMAS[name]):
-            return {"error": problem}, True
+        problem = f"There is no tool called {name}." if name not in _SCHEMAS else check(args, _SCHEMAS[name])
+        if problem:
+            with turn.trace.step("tool", tool=name, input=args, result={"error": problem}):
+                return {"error": problem}, True
         try:
-            result = getattr(self, f"_do_{name}")(turn, **args)
+            result = self._run(turn, name, args)
         except Exception:
             log.exception("Tool %s failed", name)
             return {"error": "That didn't work. Carry on without it."}, True
         return result, "error" in result
 
-    def _do_find_places(self, turn: Turn, say_first: str = "", title: str = "", more: bool = False, **search) -> dict:
+    def _run(self, turn: Turn, name: str, args: dict) -> dict:
+        with turn.trace.step("tool", tool=name, input=args) as step:
+            result = getattr(self, f"_do_{name}")(turn, step, **args)
+            step.set(result=_for_record(result))
+        return result
+
+    def _do_find_places(self, turn: Turn, step, say_first: str = "", title: str = "", more: bool = False, **search) -> dict:
         if say_first and not turn.sentences:
             turn.say(say_first)
         if search.get("adventure") == "surprise" and not turn.open_to_anything:
@@ -462,16 +518,17 @@ class Guide:
             looking = None
             if search.get("newly_opened") and not names and not turn.searched_web:  # Google can't say when a place opened
                 where = search.get("near") or self.places.city["city"]
-                looking = side.submit(self._do_search_web, turn, say_first, f"Which new {search.get('query') or 'restaurants and cafes'} "
+                looking = side.submit(self._run, turn, "search_web", {"say_first": say_first, "question": f"Which new {search.get('query') or 'restaurants and cafes'} "
                                       f"opened in {where} in the last three months? Give each one's exact name, area and opening date. "
-                                      "Before the notes, write one line with only the exact names, like this. Names: First Cafe; Second Cafe")
-            result = self.places.find(self.person, here=self.here, seen=turn.seen if more or turn.wants_more else frozenset(), **search)
+                                      "Before the notes, write one line with only the exact names, like this. Names: First Cafe; Second Cafe"})
+            result = self.places.find(self.person, here=self.here, seen=turn.seen if more or turn.wants_more else frozenset(), tell=step.set, **search)
             if looking:
                 web_notes = looking.result()
         if search.get("newly_opened") and not names:
             result["web"] = web_notes or "Already searched this turn."
             if names := web.names_in(web_notes.get("notes", "")):  # look them up straight away, and put them first
-                known = self.places.find(self.person, here=self.here, **{**search, "names": names})
+                with turn.trace.step("tool", tool="look_up_names", input={"names": names}) as also:
+                    known = self.places.find(self.person, here=self.here, tell=also.set, **{**search, "names": names})
                 ids = {p["id"] for p in known["places"]}
                 result["places"] = (known["places"] + [p for p in result["places"] if p["id"] not in ids])[:8]
                 result["total_matches"] = len(result["places"])
@@ -505,12 +562,13 @@ class Guide:
             if search.get(k):
                 search[k] = " ".join(WHEN.sub(" ", search[k]).split()).strip(" ,")
 
-    def _do_check_place(self, turn: Turn, say_first: str, place_ids: list[str], question: str) -> dict:
+    def _do_check_place(self, turn: Turn, step, say_first: str, place_ids: list[str], question: str) -> dict:
         if not turn.sentences:
             turn.say(say_first)
         known = [self.places.by_id[i] for i in dict.fromkeys(place_ids) if i in self._found][:4]
         if not known:
             return {"error": "Use place ids from find_places."}
+        step.set(names=[p["name"] for p in known])
         with ThreadPoolExecutor(4) as pool:
             checked = list(pool.map(lambda p: self.places.check(p, question), known))
         if any(isinstance(p.get("reviews"), list) for p in checked):
@@ -520,7 +578,7 @@ class Guide:
                     "don't settle it and it matters, use search_web once, or say plainly that you don't know.")
         return {"places": checked, "note": note}
 
-    def _do_search_web(self, turn: Turn, say_first: str, question: str) -> dict:
+    def _do_search_web(self, turn: Turn, step, say_first: str, question: str) -> dict:
         if turn.searched_web:
             return {"error": "One web search a turn is enough. Answer with what you have."}
         if not self.memory.count_use("web search", web.MONTHLY):
@@ -537,12 +595,13 @@ class Guide:
         cost = cost if isinstance(cost, (int, float)) else 0.012  # an estimate on the high side
         turn.cost += cost
         self.memory.add_spend(cost, "Web search")
+        step.set(cost=cost)
         if not notes:
             return {"error": "The web search came back empty. Say you couldn't find out. Don't say that there is nothing."}
         return {"notes": notes, "sites": sites, "next": "To suggest a place from these notes, first find it with find_places, "
                 "using its name as the query and google_search."}
 
-    def _do_offer_styles(self, turn: Turn, title: str, **where) -> dict:
+    def _do_offer_styles(self, turn: Turn, step, title: str, **where) -> dict:
         cards = self.places.styles(self.person, here=self.here, **where)
         if len(cards) < 2:
             return {"error": "There aren't enough places for that. Try without the area."}
@@ -550,7 +609,7 @@ class Guide:
         turn.listed = turn.stuck = False
         return {"ok": True, "on_screen": [c["label"] for c in cards]}
 
-    def _do_show(self, turn: Turn, kind: str, title: str = "", items=(), lines=()) -> dict:
+    def _do_show(self, turn: Turn, step, kind: str, title: str = "", items=(), lines=()) -> dict:
         turn.stuck = False
         if kind == "clear":
             self.screen = None
@@ -568,15 +627,21 @@ class Guide:
         self.screen = {"kind": kind, "title": title, "items": [{"place": p, "why": why} for p, why in found[:8]]}
         turn.listed = kind == "places"
         self.memory.note_suggested(self.person, [p for p, _ in found])
+        step.set(names=[p["name"] for p, _ in found[:8]])
         return {"ok": True}
 
-    def _do_remember(self, turn: Turn, kind: str, value: str) -> dict:
-        return {"ok": True, "fact_id": self.memory.remember(self.person, kind, value)}
+    def _do_remember(self, turn: Turn, step, kind: str, value: str) -> dict:
+        new = self.memory.remember(self.person, kind, value, why=self._last)
+        step.set(change=self.memory.changes(self.person, 1)[0])
+        return {"ok": True, "fact_id": new}
 
-    def _do_forget(self, turn: Turn, fact_id: int) -> dict:
-        return {"ok": True} if self.memory.forget_fact(self.person, fact_id) else {"error": "No such fact."}
+    def _do_forget(self, turn: Turn, step, fact_id: int) -> dict:
+        if not self.memory.forget_fact(self.person, fact_id, by="guide"):
+            return {"error": "No such fact."}
+        step.set(change=self.memory.changes(self.person, 1)[0])
+        return {"ok": True}
 
-    def _do_log_visit(self, turn: Turn, place: str, status: str, rating: int | None = None, note: str = "") -> dict:
+    def _do_log_visit(self, turn: Turn, step, place: str, status: str, rating: int | None = None, note: str = "") -> dict:
         found = self.places.resolve(place)
         if found is None:
             if re.fullmatch(r"p\d+", place):
@@ -584,5 +649,6 @@ class Guide:
             found = {"key": self.places.key(place, ""), "name": place, "cuisines": []}
         if rating is not None:
             rating = min(5, max(1, rating))
-        self.memory.log_visit(self.person, found, status, rating, note)
+        self.memory.log_visit(self.person, found, status, rating, note, why=self._last)
+        step.set(change=self.memory.changes(self.person, 1)[0])
         return {"ok": True, "place": found["name"]}

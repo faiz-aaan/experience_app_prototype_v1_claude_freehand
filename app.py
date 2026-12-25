@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from base64 import b64encode
 from datetime import datetime
+from time import monotonic
 from html import escape
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -11,6 +12,7 @@ from urllib.parse import quote, urlencode
 import streamlit as st
 
 from guide import config
+from guide.inside import inside, memory_now
 from guide.memory import Memory
 from guide.meter import meter
 from guide.places import GOOGLE_MONTHLY, Places, shorten
@@ -195,12 +197,19 @@ def cost_card(turn) -> None:
     google = {"used": memory.uses("google search"), "free": GOOGLE_MONTHLY} if settings.google_key else None
     with st.container(key="cost"):
         meter(key="meter", data={"spent": sum(parts.values()), "limit": settings.spend_limit, "parts": parts,
-                                 "turn": turn.number if turn else 0, "google": google})
+                                 "turn": turn.number if turn else 0, "google": google, "tight": bool(st.session_state.get("inside"))})
 
 
-def waiting_for_sound(turn) -> bool:
-    number, made = st.session_state.get("clips") or (0, [])
-    return bool(st.session_state.get("voice_mode") and number == turn.number and not all(f.done() for f in made))
+def how_it_thinks(guide) -> None:
+    """The side panel. It needs the guide as it is now, so it's drawn each time the page refreshes."""
+    if guide:
+        guide.show_thoughts = bool(st.session_state.get("inside"))
+    with st.container(key="side"):  # always here, so nothing else on the page moves when the panel opens
+        if st.session_state.get("inside") and inside(key="inside_view", on_close_change=lambda: None, data={
+                "traces": [t.snapshot() for t in list(guide.traces)[-6:]] if guide else [],
+                "memory": memory_now(guide, places.city["timezone"]) if guide else None}).close:
+            st.session_state.close_inside = True  # the switch is outside this part, so it's turned off in the next run
+            st.rerun()
 
 
 def talk() -> None:
@@ -211,14 +220,15 @@ def talk() -> None:
     code = LANGUAGES[st.session_state.get("language", "English")]
     better = bool(st.session_state.get("voice_mode")) and speech.ready
     sounds = clips(turn, code[:2]) if better and turn else []
+    poll = not done or None in sounds  # the page asks for another look while there is more to come
     # Both halves are always here, and style.css rearranges them, because moving the orb would cut it off mid-sentence.
     with st.container(key="room"):
         talker, stage = st.container(key="talker"), st.container(key="board")
     with talker:
         result = orb(
-            key="orb", **{f"on_{name}_change": lambda: None for name in ("event", "where", "who", "trouble")},
+            key="orb", **{f"on_{name}_change": lambda: None for name in ("event", "where", "who", "trouble", "tick")},
             data={"person": st.session_state.get("person"), "lang": code, "better": better, "clips": sounds, "heard": st.session_state.get("heard"), "turn": turn.number if turn else 0,
-                  "sentences": list(turn.sentences) if turn else [], "done": done},
+                  "sentences": list(turn.sentences) if turn else [], "done": done, "poll": poll, "beat": monotonic()},
         )
     if spot := result.where:
         guide_for(spot["person"]).here = (spot["lat"], spot["lng"])
@@ -232,7 +242,10 @@ def talk() -> None:
         guide.language = st.session_state.get("language", "English")
         st.session_state.person = event["person"]
         how = {k: event[k] for k in ("how", "sure", "cut", "voice") if event.get(k)}
+        began = monotonic()
         words = understand(event, code[:2]) if event.get("audio") else event.get("text")
+        if event.get("audio"):
+            how["listened"] = round(monotonic() - began, 1)
         if words or not event.get("audio"):  # with no words, the page asks them again
             st.session_state.replies = guide.hear(words, **how).number
         st.rerun()
@@ -242,13 +255,16 @@ def talk() -> None:
     with stage:
         tap = draw_screen(guide.screen if guide else None)
     cost_card(turn)
+    how_it_thinks(guide)
     if tap and tap["id"] != st.session_state.get("last_tap"):
         st.session_state.last_tap = tap["id"]
         if answer := guide.tap(tap["action"], place_id=tap.get("place_id"), styles=tap.get("styles", [])):
             st.session_state.replies = answer.number
         st.rerun()
-    if turn and done and None not in sounds and st.session_state.get("polling"):
-        st.rerun()  # the reply is complete, so stop refreshing
+    if st.session_state.get("polling") and not poll:
+        st.session_state.polling = False
+        st.rerun()  # the reply is complete, so bring the rest of the page up to date too
+    st.session_state.polling = poll
 
 
 st.set_page_config(page_title="Food guide", page_icon=":material/restaurant:", layout="wide")
@@ -273,8 +289,9 @@ with st.container(key="top", horizontal=True, vertical_alignment="center"):
     st.html(f'<p class="mark">Food guide <span>{escape(places.city["city"])}</span></p>')
     if speech.ready:
         st.toggle("Voice mode", key="voice_mode", on_change=voice_switched)
+    if st.session_state.pop("close_inside", False):
+        st.session_state.inside = False
+    st.toggle("How it thinks", key="inside")
     download(person)
     about_you(person)
-# Refresh quickly only while a reply is on its way.
-st.session_state.polling = bool(current and current.turn and (not current.turn.done or waiting_for_sound(current.turn)))
-st.fragment(talk, run_every=0.35 if st.session_state.polling else None)()
+st.fragment(talk)()

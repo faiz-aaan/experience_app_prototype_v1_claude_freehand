@@ -7,6 +7,7 @@ A friend who knows where to eat in Chennai. You talk, it talks back, and what it
 - When you're open to ideas, it adds a few hidden gems and a twist: your taste, fused with a cuisine next door.
 - Ask for more and you get places you haven't seen yet, not the same ones again.
 - Ask anything about a place, or compare a few. It reads recent Google reviews and details and tells you what they say.
+- **How it thinks** opens a side panel that shows each step behind a reply while it happens: what it thought, searched, filtered and scored. Its Memory tab shows what's saved about you, every change, and what each thing is used for.
 - **Voice mode** gives it a better voice and better hearing, in any browser. Off, it uses your browser's own.
 - When it can't suggest well, it shows style cards. Tap the kinds of food you fancy and it searches for those.
 
@@ -67,6 +68,7 @@ When Google can't answer, or you ask what's new, the guide can search the web th
 | `style.css` | How the page looks |
 | `guide/voice/` | The moving shape, and listening and speaking in the browser |
 | `guide/meter/` | The cost card |
+| `guide/trace.py`, `guide/inside/` | The record of each reply's steps, and the How it thinks panel |
 | `guide/screen/` | The list, style cards, routes and notes |
 | `guide/styles.py` | The kinds of food on the style cards |
 | `guide/agent.py` | The conversation with Claude and the tools it can use |

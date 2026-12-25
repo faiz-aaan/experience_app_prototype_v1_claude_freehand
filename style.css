@@ -12,15 +12,28 @@
 .st-key-top button{min-height:44px;background:#fff;border-color:#15151522;font-weight:600}
 .st-key-top button:hover{background:#151515;color:#fff;border-color:#151515}
 
-.st-key-voice_mode label{min-height:44px;margin:0;padding:0 16px 0 12px;align-items:center;background:#fff;border:1px solid #15151522;border-radius:99px;cursor:pointer}
-.st-key-voice_mode label>*{margin-block:0}
-.st-key-voice_mode label:hover{border-color:#151515}
-.st-key-voice_mode label:has(:focus-visible){outline:3px solid #151515;outline-offset:2px}
-.st-key-voice_mode p{font-weight:600;white-space:nowrap}
+:is(.st-key-voice_mode,.st-key-inside) label{min-height:44px;margin:0;padding:0 16px 0 12px;align-items:center;background:#fff;border:1px solid #15151522;border-radius:99px;cursor:pointer}
+:is(.st-key-voice_mode,.st-key-inside) label>*{margin-block:0}
+:is(.st-key-voice_mode,.st-key-inside) label:hover{border-color:#151515}
+:is(.st-key-voice_mode,.st-key-inside) label:has(:focus-visible){outline:3px solid #151515;outline-offset:2px}
+:is(.st-key-voice_mode,.st-key-inside) p{font-weight:600;white-space:nowrap}
 
 /* What it has cost so far */
 .st-key-cost{position:fixed;left:clamp(16px,3.5vw,52px);bottom:20px;z-index:4;width:auto}
 .st-key-cost>*{width:auto}
+
+/* How it thinks */
+.st-key-side:not(:has(.st-key-inside_view)){display:none}
+.st-key-side{position:fixed;z-index:6;top:12px;right:12px;bottom:12px;width:430px;height:auto}
+.st-key-side :is([data-testid=stElementContainer],[data-testid=stBidiComponentRegular],[data-testid=stBidiComponentIsolated]){height:100%}
+@media(min-width:1101px){
+  [data-testid=stMain]:has(.st-key-inside_view){padding-right:430px}
+  [data-testid=stMain]:has(.st-key-inside_view) .mark span{display:none}
+}
+@media(max-width:1100px){  /* a sheet at the bottom, so you can still talk and type above it */
+  .st-key-side{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:52dvh}
+  [data-testid=stMain]:has(.st-key-inside_view){padding-bottom:54dvh}
+}
 
 /* Nothing to show: the guide has the room to itself. */
 .st-key-room{min-height:calc(100dvh - 150px);justify-content:center}
@@ -39,9 +52,15 @@
   .st-key-room:has(.shown){grid-template-columns:minmax(0,1fr);gap:22px;--orb:150px;--say:1.45rem}
   .st-key-room:has(.shown) .st-key-talker{position:static}
   .mark span{display:none}
+  .st-key-top{gap:6px}
+  .st-key-top :is(label,button){padding-inline:11px}
+  :is(.st-key-voice_mode,.st-key-inside) p{font-size:0}
+  :is(.st-key-voice_mode,.st-key-inside) p::after{content:"Voice";font-size:.95rem}
+  .st-key-inside p::after{content:"Steps"}
   .st-key-top [data-testid=stDownloadButton] p{font-size:0}
 }
 @media(max-width:480px){
   .mark{display:none}
-  .st-key-top{justify-content:flex-end}
+  .st-key-top{justify-content:flex-end;gap:4px}
+  .st-key-top :is(label,button){padding-inline:8px}
 }

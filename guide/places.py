@@ -247,13 +247,17 @@ class Places:
         return None, None
 
     # Google
-    def google(self, search: str, at, max_km: float, veg: bool, area: str = "", newly_opened: bool = False) -> list[dict]:
+    def _phrase(self, search: str, veg: bool, area: str = "") -> str:
+        """The exact words Google is asked."""
         city = self.city["city"]
         search = " ".join(re.sub(rf"\b(?:all over|across|in|around)?\s*{re.escape(city)}\b", " ", search, flags=re.I).split()).strip(" ,")
         if veg and "veg" not in norm(search):
             search = f"vegetarian {search}"
+        return f"{search} in {area + ', ' if area else ''}{city}"
+
+    def google(self, search: str, at, max_km: float, veg: bool, area: str = "", newly_opened: bool = False) -> list[dict]:
         body = {
-            "textQuery": f"{search} in {area + ', ' if area else ''}{city}",
+            "textQuery": self._phrase(search, veg, area),
             "pageSize": 20,
             "locationBias": {"circle": {"center": {"latitude": at[0], "longitude": at[1]},
                                         "radius": min(max_km, 50) * 1000.0}},
@@ -424,22 +428,32 @@ class Places:
         there = Counter(c for p in self.all for c in p["cuisines"])
         return mixer.sparks({c for c, n in there.items() if n >= 2}, taste["likes"], taste["tried"], taste["avoid"], rng or random.Random(f"{person}{time.time() // 600}"))
 
+    @classmethod
+    def _allowed(cls, p: dict, taste: dict, max_price: float | None = None) -> bool:
+        return not cls._ruled_out(p, taste, max_price)
+
     @staticmethod
-    def _allowed(p: dict, taste: dict, max_price: float | None = None) -> bool:
-        if taste["veg"] and p["veg"] == "no" or taste["non_veg"] and p["veg"] == "only":
-            return False
+    def _ruled_out(p: dict, taste: dict, max_price: float | None = None) -> str:
+        """Why this place can't be offered, or nothing if it can."""
+        if taste["veg"] and p["veg"] == "no":
+            return "No vegetarian food"
+        if taste["non_veg"] and p["veg"] == "only":
+            return "Only vegetarian food"
         price = p["price_each"] or (p.get("price_range") or [None])[0] or LEVEL_PRICE.get(
             p["price_level"] or ("high" if "fine dining" in p["cuisines"] else None))
         if max_price and price and price > max_price:
-            return False
-        return p["key"] not in taste["no"] and not any(norm(c) in taste["dislikes"] for c in p["cuisines"])
+            return "Over the budget"
+        if p["key"] in taste["no"]:
+            return "You said no to it before"
+        return "A food you dislike" if any(norm(c) in taste["dislikes"] for c in p["cuisines"]) else ""
 
     def find(self, person: str, query: str = "", google_search: str = "", near: str | None = None, here=None, max_km: float | None = None,
              vegetarian: bool = False, non_vegetarian: bool = False, max_price_each: float | None = None,
              include_visited: bool = False, limit: int = 8, twist_search: str = "", adventure: str = "mix",
              newly_opened: bool = False, names: list[str] | None = None,
-             seen: frozenset[str] = frozenset()) -> dict:
-        """`names` looks up exactly those places. `seen` holds the names of places to leave out because they've been on the screen already."""
+             seen: frozenset[str] = frozenset(), tell=lambda **info: None) -> dict:
+        """`names` looks up exactly those places. `seen` holds the names of places to leave out because they've been on the screen already.
+        `tell` is told how the search goes, for the panel that shows it. Nothing here depends on it."""
         if any(w in ("veg", "vegetarian") for w in norm(query).split()):
             vegetarian, non_vegetarian = vegetarian or is_veg_diet(query), non_vegetarian or not is_veg_diet(query)
         taste = self._taste(person, vegetarian, non_vegetarian)
@@ -462,15 +476,30 @@ class Places:
         jobs = [q for q in (names or (search, twist_search.strip()))
                 if q and self.google_key and self.memory.count_use("google search", GOOGLE_MONTHLY)]
 
-        def ask_google(q):
+        tell(memory_used=self._memory_used(person, taste, suggested))
+        filters = [("Food", ", ".join(names) or query or "anything"), ("Where", f"{label}, within {reach:g} km" if at else f"All of {self.city['city']}"),
+                   ("Budget", f"Up to ₹{max_price_each:g} each" if max_price_each else ""),
+                   ("Diet", "Vegetarian" if veg else "Non-veg" if non_vegetarian else ""), ("New places", "Only" if newly_opened else ""),
+                   ("Variety", {"safe": "Just what was asked", "surprise": "Something different"}.get(adventure, "A mix of close and new")),
+                   ("Already shown", "Skipped" if seen and not names else ""), ("Places you've been to", "Allowed" if include_visited else "Skipped")]
+        asks = [{"phrase": self._phrase(q, veg, area), "why": "looks up a name" if names else "adds a twist" if i else "what was asked",
+                 "state": "live"} for i, q in enumerate(jobs)]
+        tell(filters=[f for f in filters if f[1]], google=asks, google_on=bool(self.google_key), own=0 if names else len(self.all))
+
+        def ask_google(q, ask):
+            began, got = time.monotonic(), []
             try:
-                return self.google(q, origin, reach, veg, area, newly_opened)
+                got = self.google(q, origin, reach, veg, area, newly_opened)
+                ask.update(state="done", found=len(got))
             except requests.RequestException as e:
                 log.warning("Google Places search failed: %s", type(e).__name__)
-                return []
+                ask.update(state="failed")
+            ask["seconds"] = round(time.monotonic() - began, 1)
+            tell(google=asks)
+            return got
 
         with ThreadPoolExecutor(6) as threads:
-            replies = list(threads.map(ask_google, jobs))
+            replies = list(threads.map(ask_google, jobs, asks))
         if names:
             replies = [self._named(names, sum(replies, []) + self.all, newly_opened)]
         asked, twist = (replies + [[], []])[:2]
@@ -480,8 +509,10 @@ class Places:
         found = list({p["key"]: p for p in asked + twist}.values())
         ids = {id(p) for p in found}
         pool = found + [p for p in self.all if id(p) not in ids and not names]
+        everything, out = len(pool), Counter()  # out: why places were dropped, and how many
         if newly_opened:  # an old favourite is no answer to "what's new?"
             pool = [p for p in pool if self.newness(p)]
+            out["Not known to be new"] = everything - len(pool)
         wanted = self._wanted(query, pool)
         # Our own list can offer a twist too: a place with the new cuisine named in the phrase.
         kinds = {c for p in pool for c in p["cuisines"]}
@@ -491,7 +522,8 @@ class Places:
         rng = random.Random(f"{person}{date.today()}{query}{len(seen)}")
         hidden, shown_before, scored = [], 0, []
         for p in pool:
-            if not self._allowed(p, taste, max_price_each):
+            if why := self._ruled_out(p, taste, max_price_each):
+                out[why] += 1
                 continue
             match, direct = self._match(p, wanted)
             if p["key"] in rank or p["key"] in twists:
@@ -501,49 +533,68 @@ class Places:
             if is_twist and p["key"] not in twists:
                 match, direct = 0.9, True
             if wanted and not match or is_twist and veg and p["veg"] == "unknown":
+                out["A different kind of food"] += 1
                 continue
             distance = km(origin, p["at"])
             if not include_visited and (p["key"] in been or norm(p["name"]) in taste["been_names"]):
                 if distance <= reach:
                     hidden.append(p["name"])
+                out["You've been there"] += 1
                 continue
             if norm(p["name"]) in seen and not names:  # another branch of the same place isn't new either
                 shown_before += 1
+                out["Already shown in this chat"] += 1
                 continue
-            score = match * 3 - (0 if direct else 4)
-            score += 1.5 * (1 - rank[p["key"]] / 20) if p["key"] in rank else 0
-            score += 3 if newly_opened and p.get("newness") else 0  # a better sign than having few ratings
-            score += 1 if p["curated"] else 0
-            score += mixer.quality(p)
-            score += 0.5 if p["cuisines"] else -1
-            score -= distance / (4 if at else 40)
-            score -= 2.5 if p["key"] in suggested else 0
-            score -= 3 if self._avoids(p, taste["avoid"], wanted) else 0
-            score -= 1.5 if not wanted and p["cuisines"] and set(p["cuisines"]) <= TREATS else 0
-            score -= 0.8 if veg and p["veg"] == "unknown" else 0
-            score -= 2.5 if max_price_each and not (p["price_each"] or p["price_level"] or p.get("price_range")) else 0
-            score -= 1.5 if max_price_each and ((p.get("price_range") or [0, 0])[1] or 0) > max_price_each else 0  # only partly in budget
-            score += 3 if include_visited and p["key"] in been else 0
+            over = max_price_each and ((p.get("price_range") or [0, 0])[1] or 0) > max_price_each
+            parts = {  # every reason for a place's rank, in points. The panel shows these same numbers.
+                "Right kind of food": match * 3,
+                "Only similar to what was asked": 0 if direct else -4,
+                "High in Google's results": 1.5 * (1 - rank[p["key"]] / 20) if p["key"] in rank else 0,
+                "Opened lately": 3 if newly_opened and p.get("newness") else 0,  # a better sign than having few ratings
+                "On the hand-picked list": 1 if p["curated"] else 0,
+                "Rating": mixer.quality(p),
+                "Type of food is known": 0.5 if p["cuisines"] else -1,
+                "Distance": -distance / (4 if at else 40),
+                "Suggested lately": -2.5 if p["key"] in suggested else 0,
+                "A food you're not keen on": -3 if self._avoids(p, taste["avoid"], wanted) else 0,
+                "Sweets or drinks, not a meal": -1.5 if not wanted and p["cuisines"] and set(p["cuisines"]) <= TREATS else 0,
+                "Vegetarian food not confirmed": -0.8 if veg and p["veg"] == "unknown" else 0,
+                "Price unknown": -2.5 if max_price_each and not (p["price_each"] or p["price_level"] or p.get("price_range")) else 0,
+                "Only partly in budget": -1.5 if over else 0,
+                "You've been and want to go back": 3 if include_visited and p["key"] in been else 0,
+            }
+            score = sum(parts.values())
             familiar = any(c in taste["tried"] or c in taste["likes"] or set(words(c)) & taste["likes"] for c in p["cuisines"])
             scored.append({"score": score, "familiar": familiar, "distance": distance, "place": p, "direct": direct,
-                           "twist": is_twist})
+                           "twist": is_twist, "parts": parts})
+        fit = len(scored)
         if sum(s["direct"] for s in scored) >= FEW:
             scored = [s for s in scored if s["direct"]]
+            out["Only similar, not the real thing"] = fit - len(scored)
         inside = [s for s in scored if s["distance"] <= reach]
         # Better to offer something further away, and say so, than next to nothing.
         widened = len(inside) < FEW and len(scored) > len(inside)
         if not widened:
+            out["Too far away"] = len(scored) - len(inside)
             scored = inside
 
         best: dict[str, dict] = {}  # one branch of each place is enough
         for s in sorted(scored, key=lambda s: -s["score"]):
             best.setdefault(norm(s["place"]["name"]), s)
+        out["Another branch of the same place"] = len(scored) - len(best)
         scored = list(best.values())
 
         knows_taste = bool(taste["tried"] or taste["likes"])
         if specific and sum(not s["twist"] for s in scored) >= ENOUGH:
+            out["An extra idea that wasn't needed"] = sum(s["twist"] for s in scored)
             scored = [s for s in scored if not s["twist"]]
         chosen = mixer.mix(scored, limit, adventure, knows_taste, rng)
+        out["Ranked lower"] = len(scored) - len(chosen)
+        tell(checked=everything, dropped=[(why, n) for why, n in out.items() if n], kept=len(chosen), widened=widened, picks=[
+            {"name": s["place"]["name"], "area": s["place"]["area"], "points": round(s["score"], 2), "luck": round(s["drawn"] - s["score"], 2),
+             "lane": {"gem": "Hidden gem", "twist": "A twist"}.get(s["lane"], ""), "km": round(s["distance"], 1) if at else None,
+             "rating": s["place"].get("rating"), "ratings": s["place"].get("ratings"),
+             "parts": [(k, round(v, 2)) for k, v in s["parts"].items() if round(v, 2)]} for s in chosen])
         direct = sum(s["direct"] for s in scored)
         few = direct < FEW
         return {
@@ -569,6 +620,18 @@ class Places:
                         "offer_styles so they can pick a direction."} if few and not newly_opened and not names else {}),
             **({"hint": "Nothing here is known to be new. Go by the web notes, or say you couldn't find out."} if newly_opened and not chosen else {}),
         }
+
+    def _memory_used(self, person: str, taste: dict, suggested: dict) -> list[tuple[str, str]]:
+        """What the memory changes in a search: what it holds, and what that does."""
+        facts = self.memory.facts(person)
+        said = {k: ", ".join(f["value"] for f in facts if f["kind"] == k) for k in ("diet", "like", "dislike")}
+        return [(what, does) for what, does in (
+            (f"Diet: {said['diet']}", "Drops places without vegetarian food" if taste["veg"] else "Doesn't limit this search") if said["diet"] else ("", ""),
+            (f"Likes: {said['like']}" if said["like"] else "", "Balances places close to your taste with new ones"),
+            (f"Dislikes: {said['dislike']}" if said["dislike"] else "", "Drops or ranks down places with that food"),
+            (f"Places you've been to: {len(taste['been'])}" if taste["been"] else "", "Leaves them out, unless you want to go back"),
+            (f"Places you turned down: {len(taste['no'])}" if taste["no"] else "", "Never offers them again"),
+            (f"Suggested in the last 21 days: {len(suggested)}" if suggested else "", "Ranks them 2.5 points lower")) if what]
 
     @staticmethod
     def newness(p: dict) -> str:
