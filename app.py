@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from base64 import b64encode
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -14,6 +15,7 @@ from guide.memory import Memory
 from guide.places import Places, shorten
 from guide.report import report
 from guide.screen import board
+from guide.speech import Speech
 from guide.styles import art_for
 from guide.voice import orb
 
@@ -34,7 +36,7 @@ def services():
     memory = Memory(settings.db_path)
     places = Places(settings.city_file, memory, settings.google_key)
     places.load_osm_in_background()
-    return settings, memory, places
+    return settings, memory, places, Speech(settings, memory, list(places.areas))
 
 
 def where(p: dict) -> str:
@@ -128,7 +130,12 @@ def about_you(person: str | None) -> None:
                              on_click=memory.forget_visit, args=(person, v["id"]))
             if facts or visits:
                 st.button("Forget everything about me", on_click=forget_all, args=(person,))
+        if speech.ready:
+            st.caption("Voice mode has a better voice and hears you better, in any browser, for a few cents per 100 replies. Off, the app "
+                       "uses your browser's own voice, which is free.")
         st.caption(f"AI spending so far: ${memory.spent():.3f} of your ${settings.spend_limit:.2f} limit.")
+        if st.session_state.get("voice_mode") and speech.problem:
+            st.caption(f"Voice mode had a problem, so another voice may have stepped in. {speech.problem}")
         if places.google_problem:
             st.caption("Google Places isn't answering, so I'm using my own list. The reason is in Download chat.")
         if places.osm_status == "unavailable":
@@ -150,18 +157,59 @@ def guide_for(person: str) -> Guide:
     return guide
 
 
+def voice_switched() -> None:
+    st.session_state.voice_from = st.session_state.get("replies", 0)
+
+
+def media_link(sound: bytes, kind: str, where: str) -> str:
+    """An address the page can play. Streamlit keeps the file only while something still points at it."""
+    try:
+        return st.runtime.get_instance().media_file_mgr.add(sound, kind, where)
+    except Exception:  # not a public part of Streamlit, so be ready for it to change
+        return f"data:{kind};base64,{b64encode(sound).decode()}"
+
+
+def clips(turn, language: str) -> list[str | None]:
+    """The sound for each sentence so far: an address, None if it's still being made, or "" for the browser's own voice."""
+    kept = st.session_state.get("clips")
+    if not kept or kept[0] != turn.number:
+        kept = st.session_state.clips = (turn.number, [])
+    if turn.number <= st.session_state.get("voice_from", 0):  # said before they switched voice mode on
+        return [""] * len(turn.sentences)
+    made = kept[1]
+    made += [speech.say(s, language) for s in list(turn.sentences)[len(made):]]
+    return [None if not f.done() else media_link(*f.result(), f"voice.{turn.number}.{i}") if f.result() else "" for i, f in enumerate(made)]
+
+
+def understand(event: dict, language: str) -> str | None:
+    """The words in a recording. Tells the page what was heard, or why nothing was."""
+    text = speech.hear(event["audio"], event.get("format", "webm"), language, event.get("seconds", 0))
+    st.session_state.heard = {"id": event["id"], "text": text or "", "failed": text is None}
+    if text is None:
+        memory.add_event(event["person"], "problem", what=f"Voice mode couldn't listen. {speech.problem}")
+    return text
+
+
+def waiting_for_sound(turn) -> bool:
+    number, made = st.session_state.get("clips") or (0, [])
+    return bool(st.session_state.get("voice_mode") and number == turn.number and not all(f.done() for f in made))
+
+
 def talk() -> None:
     guide: Guide | None = st.session_state.get("guide")
     turn = guide.turn if guide else None
     # Copy `done` first: once it is true, no more sentences can arrive.
     done = turn.done if turn else True
+    code = LANGUAGES[st.session_state.get("language", "English")]
+    better = bool(st.session_state.get("voice_mode")) and speech.ready
+    sounds = clips(turn, code[:2]) if better and turn else []
     # Both halves are always here, and style.css rearranges them, because moving the orb would cut it off mid-sentence.
     with st.container(key="room"):
         talker, stage = st.container(key="talker"), st.container(key="board")
     with talker:
         result = orb(
             key="orb", **{f"on_{name}_change": lambda: None for name in ("event", "where", "who", "trouble")},
-            data={"person": st.session_state.get("person"), "lang": LANGUAGES[st.session_state.get("language", "English")], "turn": turn.number if turn else 0,
+            data={"person": st.session_state.get("person"), "lang": code, "better": better, "clips": sounds, "heard": st.session_state.get("heard"), "turn": turn.number if turn else 0,
                   "sentences": list(turn.sentences) if turn else [], "done": done},
         )
     if spot := result.where:
@@ -176,7 +224,9 @@ def talk() -> None:
         guide.language = st.session_state.get("language", "English")
         st.session_state.person = event["person"]
         how = {k: event[k] for k in ("how", "sure", "cut", "voice") if event.get(k)}
-        st.session_state.replies = guide.hear(event.get("text"), **how).number
+        words = understand(event, code[:2]) if event.get("audio") else event.get("text")
+        if words or not event.get("audio"):  # with no words, the page asks them again
+            st.session_state.replies = guide.hear(words, **how).number
         st.rerun()
     if result.who and not st.session_state.get("person"):
         st.session_state.person = result.who["person"]
@@ -188,12 +238,12 @@ def talk() -> None:
         if answer := guide.tap(tap["action"], place_id=tap.get("place_id"), styles=tap.get("styles", [])):
             st.session_state.replies = answer.number
         st.rerun()
-    if turn and done and st.session_state.get("polling"):
+    if turn and done and None not in sounds and st.session_state.get("polling"):
         st.rerun()  # the reply is complete, so stop refreshing
 
 
 st.set_page_config(page_title="Food guide", page_icon=":material/restaurant:", layout="wide")
-settings, memory, places = services()
+settings, memory, places, speech = services()
 st.html(f"<style>{STYLE}</style>")
 
 if not settings.provider:
@@ -212,8 +262,10 @@ current = st.session_state.get("guide")
 person = st.session_state.get("person")
 with st.container(key="top", horizontal=True, vertical_alignment="center"):
     st.html(f'<p class="mark">Food guide <span>{escape(places.city["city"])}</span></p>')
+    if speech.ready:
+        st.toggle("Voice mode", key="voice_mode", on_change=voice_switched)
     download(person)
     about_you(person)
 # Refresh quickly only while a reply is on its way.
-st.session_state.polling = bool(current and current.turn and not current.turn.done)
+st.session_state.polling = bool(current and current.turn and (not current.turn.done or waiting_for_sound(current.turn)))
 st.fragment(talk, run_every=0.35 if st.session_state.polling else None)()

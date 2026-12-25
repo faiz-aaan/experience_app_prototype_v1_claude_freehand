@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from urllib.parse import urlparse
 
 import requests
@@ -41,6 +42,14 @@ def search(settings: Settings, question: str, city: str, today: str) -> tuple[st
     text = [b for b in r.json()["content"] if b["type"] == "text"]
     links = [c["url"] for b in text for c in b.get("citations") or [] if c.get("url")]
     return "".join(b["text"] for b in text).strip(), sites(links), None
+
+
+def names_in(notes: str) -> list[str]:
+    """The place names in the notes: from the line that lists them, or else the ones in bold."""
+    line = re.search(r"names?\W*:\W*(.+)", notes, re.I)
+    found = line[1].split(";") if line else re.findall(r"\*\*([^*\n]{3,60})\*\*", notes)
+    clean = (re.split(r"[,(:]", n)[0].strip(" *.-") for n in found)
+    return list(dict.fromkeys(n for n in clean if 2 < len(n) < 60))[:6]
 
 
 def sites(links: list[str]) -> list[str]:

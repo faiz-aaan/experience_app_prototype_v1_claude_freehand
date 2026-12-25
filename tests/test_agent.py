@@ -305,14 +305,14 @@ def test_only_more_of_the_same_is_not_a_surprise(claude, guide, ask, monkeypatch
     assert used == ["mix", "surprise", "surprise"]
 
 
-def test_asking_for_new_places_searches_the_web_too(claude, guide, ask, monkeypatch):
-    sent = web_reply(monkeypatch)
-    new = [("find_places", {"say_first": "Hm.", "query": "cafe", "newly_opened": True})]
-    named = [("find_places", {"say_first": "Hm.", "query": "cafe", "newly_opened": True, "names": ["Double Roti"]})]
-    claude.script = [new, named, ["Try it."]]
+def test_asking_for_new_places_looks_up_the_webs_names(claude, guide, ask, monkeypatch):
+    sent = web_reply(monkeypatch, content="Names: Double Roti; Nowhere\n\nBoth opened in December.")
+    claude.script = [[("find_places", {"say_first": "Hm.", "query": "cafe", "google_search": "new cafes for brunch", "newly_opened": True})], ["Try it."]]
     ask("any newly opened cafes?")
     first = tool_results(claude.requests[1])[0]
-    assert "Cafe X" in first["web"]["notes"] and not first["places"] and len(sent) == 1
+    assert "December" in first["web"]["notes"] and first["not_found"] == ["Nowhere"] and len(sent) == 1
+    assert first["places"][0]["name"] == "Double Roti" and "web" in first["places"][0]["newness"]
+    assert first["google_phrase"] == "new cafes"
     assert [i["place"]["name"] for i in guide.screen["items"]] == ["Double Roti"]
 
 

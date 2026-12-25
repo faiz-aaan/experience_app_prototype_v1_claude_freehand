@@ -3,6 +3,11 @@
 
 const orbs = new WeakMap();
 
+const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+const PAUSE = 1200;       // ms of quiet that mean they've finished
+const PATIENCE = 8000;    // ms to wait for them to start
+const LONGEST = 30000;    // ms of talking in one go
+
 const HINTS = {
   idle: "Tap to talk",
   listening: "Listening",
@@ -41,6 +46,8 @@ class Orb {
     this.muted = 0;      // replies up to this number were interrupted
     this.quiet = 0;      // times in a row that nobody spoke
     this.data = {};
+    this.player = new Audio();
+    this.heard = null;   // the last recording the app told us about
     this.blob = new Blob(root.querySelector(".orb"));
     root.querySelector(".orb").onclick = () => this.tap();
     this.form.onsubmit = (e) => {
@@ -86,12 +93,14 @@ class Orb {
   tap() {
     if (!this.started) {
       this.started = true;
+      this.player.src = SILENCE;
+      this.player.play().catch(() => {});
       // Browsers allow speech only after a tap, so use this one to unlock it.
       window.speechSynthesis?.speak(new SpeechSynthesisUtterance(""));
       this.locate();
       this.send("start");
     } else if (this.state === "listening") {
-      this.rec?.stop();
+      this.take ? this.take.end(true) : this.rec?.stop();
     } else if (this.state === "speaking") {
       this.hush();
       this.listen();
@@ -111,6 +120,7 @@ class Orb {
 
   // Listening
   listen() {
+    if (this.data.better && !this.earsDown && window.MediaRecorder && navigator.mediaDevices) return this.record();
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) return this.noMic("This browser can't listen. Use Chrome or Edge to talk, or type here.", "no speech recognition");
     const rec = (this.rec = new Recognition());
@@ -138,15 +148,97 @@ class Orb {
         this.noMic(navigator.brave
           ? "Brave blocks speech recognition. Open this page in Edge or Chrome to talk, or type here."
           : "Speech recognition isn't working in this browser right now. You can type here.", problem);
-      } else if (this.quiet++ < 1) {
-        this.listen();
       } else {
-        this.set("idle", "Tap when you want me");
+        this.nobody();
       }
     };
     rec.onstart = () => { this.deaf = false; };
     this.set("listening");
     rec.start();
+  }
+
+  // Voice mode: record until they stop talking, then let the app work out the words.
+  async record() {
+    const take = (this.take = { end: () => { take.dropped = true; } });
+    this.set("listening");
+    let mic;
+    try {
+      mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    } catch (e) {
+      if (this.take !== take) return;
+      this.take = null;
+      return this.noMic("I can't use the microphone. Allow it in the browser's address bar, or type here.", e.name);
+    }
+    if (take.dropped) return mic.getTracks().forEach((t) => t.stop());
+    this.deaf = false;
+    const mime = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"].find((m) => MediaRecorder.isTypeSupported(m));
+    const rec = new MediaRecorder(mic, { mimeType: mime, audioBitsPerSecond: 32000 });
+    const parts = [];
+    const sound = new AudioContext();
+    const meter = sound.createAnalyser();
+    meter.fftSize = 1024;
+    sound.createMediaStreamSource(mic).connect(meter);
+    const wave = new Float32Array(meter.fftSize);
+    const began = performance.now();
+    let floor = 0.01, loud = 0, last = 0, before = began;
+    const timer = setInterval(() => {
+      meter.getFloatTimeDomainData(wave);
+      const level = Math.sqrt(wave.reduce((sum, x) => sum + x * x, 0) / wave.length);
+      const now = performance.now();
+      if (level > Math.max(0.012, floor * 3)) {
+        loud += now - before;
+        last = now;
+        this.blob.pulse(Math.min(1, level * 9));
+      } else {
+        floor += (level - floor) * 0.05;  // learn how noisy the room is
+      }
+      before = now;
+      const spoke = loud > 200;
+      if (now - began > LONGEST || (spoke ? now - last > PAUSE : now - began > PATIENCE)) take.end(spoke);
+    }, 50);
+    take.end = (keep) => {
+      take.end = () => {};
+      clearInterval(timer);
+      if (this.take === take) this.take = null;
+      rec.onstop = async () => {
+        mic.getTracks().forEach((t) => t.stop());
+        sound.close();
+        if (keep === null) return;
+        if (!keep) return this.nobody();
+        this.set("thinking");
+        const audio = await new Promise((done) => {
+          const reader = new FileReader();
+          reader.onload = () => done(reader.result.split(",")[1]);
+          reader.readAsDataURL(new window.Blob(parts, { type: mime }));
+        });
+        this.send("said", { audio, format: /webm|mp4|ogg/.exec(mime)[0].replace("mp4", "m4a"), seconds: (performance.now() - began) / 1000, how: "voice mode" });
+      };
+      rec.stop();
+    };
+    rec.ondataavailable = (e) => parts.push(e.data);
+    rec.start();
+  }
+
+  // They said nothing, so listen once more and then rest.
+  nobody() {
+    if (this.quiet++ < 1) this.listen();
+    else this.set("idle", "Tap when you want me");
+  }
+
+  // What the app made of a recording.
+  understood({ id, text, failed }) {
+    if (id === this.heard) return;
+    this.heard = id;
+    if (text) {
+      this.quiet = 0;
+      this.show(text, true);
+    } else if (failed) {
+      this.earsDown = true;  // use the browser's ears from here on
+      this.set("idle", "I couldn't hear that. Tap me and say it again, or type it.");
+      this.showForm();
+    } else if (this.state === "thinking") {
+      this.nobody();
+    }
   }
 
   noMic(why, problem) {
@@ -171,11 +263,13 @@ class Orb {
     return fits.sort((a, b) => score(b) - score(a))[0];
   }
 
-  speak(text, then) {
+  // `clip` is the sound made by the app in voice mode. Without one, the browser speaks.
+  speak(text, clip, then) {
     this.set("speaking");
     this.show(text);
     this.saying = text;
     let over = false;
+    let timer;
     const finish = () => {
       if (over) return;
       over = true;
@@ -184,10 +278,26 @@ class Orb {
       then();
     };
     this.finish = () => { over = true; clearTimeout(timer); };
+    if (clip) {
+      this.voiceName = "voice mode";
+      const player = this.player;
+      const beat = setInterval(() => this.blob.pulse(0.8), 260);
+      timer = setTimeout(() => { clearInterval(beat); finish(); }, 8000 + text.length * 130);
+      this.finish = () => { over = true; clearTimeout(timer); clearInterval(beat); };
+      player.onended = () => { clearInterval(beat); finish(); };
+      player.onerror = () => {
+        if (over) return;
+        this.finish();
+        this.speak(text, "", then);
+      };
+      player.src = clip;
+      player.play().catch((e) => e.name === "AbortError" || player.onerror());
+      return;
+    }
     const lang = this.data.lang || "en-IN";
     const voice = this.voice(lang);
     // If the browser never reports the end, or has no voice, move on after a reading pause.
-    const timer = setTimeout(finish, voice ? 4000 + text.length * 130 : 600 + text.length * 45);
+    timer = setTimeout(finish, voice ? 4000 + text.length * 130 : 600 + text.length * 45);
     if (!voice) return;
     this.voiceName = voice.name;
     const u = (this.utterance = new SpeechSynthesisUtterance(text));
@@ -217,6 +327,10 @@ class Orb {
     this.finish?.();
     this.finish = null;
     window.speechSynthesis?.cancel();
+    this.player.onended = this.player.onerror = null;
+    this.player.pause();
+    this.take?.end(null);
+    this.take = null;
     if (this.rec) {
       const rec = this.rec;
       this.rec = null;
@@ -226,10 +340,12 @@ class Orb {
 
   // Speak whatever is ready, then listen again once the reply is complete.
   advance() {
-    const { turn = 0, sentences = [], done } = this.data;
+    const { turn = 0, sentences = [], clips = [], better, done } = this.data;
     if (!turn || turn <= this.muted || this.finish) return;
     if (this.next < sentences.length) {
-      this.speak(sentences[this.next++], () => this.advance());
+      const clip = clips[this.next];
+      if (better && clip == null) return this.set("thinking");  // its sound is still being made
+      this.speak(sentences[this.next++], clip, () => this.advance());
     } else if (!done) {
       this.set("thinking");
     } else if (this.waiting) {
@@ -242,6 +358,7 @@ class Orb {
   update(data, emit) {
     this.data = data;
     this.emit = emit;
+    if (data.heard && this.started) this.understood(data.heard);
     if (data.turn && data.turn !== this.turn) {
       this.turn = data.turn;
       this.next = 0;
@@ -255,7 +372,7 @@ class Orb {
   // Streamlit can replace the component while a page settles. The new orb carries on from the old one.
   takeOver(old) {
     old.pause();
-    for (const k of ["started", "turn", "next", "waiting", "muted", "quiet", "deaf"]) this[k] = old[k];
+    for (const k of ["started", "turn", "next", "waiting", "muted", "quiet", "deaf", "heard", "earsDown", "player"]) this[k] = old[k];
     this.show(old.caption.textContent, old.caption.classList.contains("theirs"));
     if (!old.form.hidden) this.showForm();
     if (old.state === "thinking") this.set("thinking");
@@ -264,7 +381,7 @@ class Orb {
   // Stop without giving up the reply: a cut-off sentence or question is picked up again later.
   pause() {
     if (this.finish) this.next--;
-    if (this.rec) this.waiting = true;
+    if (this.rec || this.take) this.waiting = true;
     this.silence();
   }
 }

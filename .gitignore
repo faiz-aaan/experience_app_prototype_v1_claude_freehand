@@ -9,3 +9,4 @@ __pycache__/
 .agents/
 .claude/skills/developing-with-streamlit
 check-results.md
+voice-samples/

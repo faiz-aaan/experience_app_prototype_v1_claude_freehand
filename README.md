@@ -7,6 +7,7 @@ A friend who knows where to eat in Chennai. You talk, it talks back, and what it
 - When you're open to ideas, it adds a few hidden gems and a twist: your taste, fused with a cuisine next door.
 - Ask for more and you get places you haven't seen yet, not the same ones again.
 - Ask anything about a place, or compare a few. It reads recent Google reviews and details and tells you what they say.
+- **Voice mode** gives it a better voice and better hearing, in any browser. Off, it uses your browser's own.
 - When it can't suggest well, it shows style cards. Tap the kinds of food you fancy and it searches for those.
 
 ## Run it
@@ -39,7 +40,16 @@ Put your key after `OPENROUTER_API_KEY=` when Notepad opens the file, and save i
 
 It uses Claude Haiku 5.5, which OpenRouter lists at $0.10 per million input tokens and $0.50 per million output tokens. The app adds up what it spends, shows it under **You**, and stops calling the AI at `SPEND_LIMIT_USD` (default $1.50). A reply already in progress can go slightly past that. For a hard stop, also set a credit limit on the key in OpenRouter.
 
-Voice and maps are free. Your browser's maker may process your speech online.
+Maps are free, and so is the browser's own voice. Your browser's maker may process your speech online.
+
+**Voice mode** uses the same OpenRouter key and counts towards the same limit. It works in Brave too.
+
+| Job | First choice | If that stops working |
+|---|---|---|
+| Listening | Whisper Large v3, about $0.03 an hour of speech | Whisper Large v3 Turbo, then the browser |
+| Talking | Fish Audio S3 Pro, the free version | Kokoro at $0.99 per million letters (English and Hindi), then the browser |
+
+In voice mode, OpenRouter and the company running each model get your recording or the guide's words. The app doesn't keep recordings. Run `python -m checks.voice` to hear each voice and check that your key can use them.
 
 ## Where places come from
 
@@ -62,6 +72,7 @@ When Google can't answer, or you ask what's new, the guide can search the web th
 | `guide/prompt.py` | The guide's character and rules |
 | `guide/places.py` | Finds places and applies the firm rules: visited, diet, budget, distance, something new |
 | `guide/mixer.py` | Decides how much luck, how many hidden gems and which twists go in a list |
+| `guide/speech.py` | Voice mode: turns recordings into words, and sentences into sound |
 | `guide/web.py` | Searches the web when Google can't answer |
 | `guide/report.py` | Writes the file you get from **Download chat** |
 | `guide/memory.py` | What it remembers, in `guide.db` on your computer |
@@ -83,4 +94,5 @@ The tests use a stand-in for Claude, so they cost nothing.
 |---|---|---|
 | `python -m checks.offline` | Puts each one through the search, without the AI | Free |
 | `python -m checks.live` | Asks the real guide with your keys, and saves the answers in `check-results.md`. Add `--cases 3,6` for only those | Stops at $0.15 |
+| `python -m checks.voice` | Lets you hear each voice mode voice, and tests the listening | Under 1 cent |
 | `python -m checks.mixer OUT --google` | Makes lists with and without the mixer for six personas, to compare | About 60 Google searches |

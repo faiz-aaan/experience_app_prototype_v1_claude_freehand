@@ -23,6 +23,8 @@ def _tool(e: dict, places: Places) -> str:
     if "error" in result:
         return f"{name} failed ({_args(args)}): {result['error']}"
     if name == "find_places":
+        if "google_phrase" in result:  # what was really searched for
+            args = {k: v for k, v in {**args, "google_search": result["google_phrase"]}.items() if v != ""}
         found = "; ".join(
             f"{p['name']} in {p['area']}" + (f" ({note})" if (note := ", ".join(filter(None, [p.get("for_them"), p.get("lane", "").split(":")[0]]))) else "") for p in result["places"])
         line = (f"Searched ({_args(args)}) around {result['searched_around']}. {result['total_matches']} matched. "

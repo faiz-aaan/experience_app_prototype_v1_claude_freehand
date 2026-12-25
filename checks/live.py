@@ -99,7 +99,7 @@ def main() -> None:
                 spoken = f" {norm(said)} "
                 tools = [e for e in events if e["kind"] == "tool"]
                 turns.append({"said": said, "seconds": turn.seconds, "tools": tools,
-                              "searches": [e["input"].get("google_search", "") for e in tools if isinstance(e["input"], dict)],
+                              "searches": [e["result"].get("google_phrase", "") for e in tools],
                               "problem": next((e["what"] for e in events if e["kind"] == "problem"), "" if turn.done else "never finished"),
                               "picks": {p["name"] for i in guide._found if f" {norm((p := places.by_id[i])['name'])} " in spoken}})
                 page += [f"**You:** {say}", "", *(f"- {_tool(e, places)}" for e in events if e["kind"] == "tool"), "",

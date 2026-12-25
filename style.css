@@ -12,6 +12,12 @@
 .st-key-top button{min-height:44px;background:#fff;border-color:#15151522;font-weight:600}
 .st-key-top button:hover{background:#151515;color:#fff;border-color:#151515}
 
+.st-key-voice_mode label{min-height:44px;margin:0;padding:0 16px 0 12px;align-items:center;background:#fff;border:1px solid #15151522;border-radius:99px;cursor:pointer}
+.st-key-voice_mode label>*{margin-block:0}
+.st-key-voice_mode label:hover{border-color:#151515}
+.st-key-voice_mode label:has(:focus-visible){outline:3px solid #151515;outline-offset:2px}
+.st-key-voice_mode p{font-weight:600;white-space:nowrap}
+
 /* Nothing to show: the guide has the room to itself. */
 .st-key-room{min-height:calc(100dvh - 150px);justify-content:center}
 .st-key-board{display:none}
@@ -28,4 +34,9 @@
   .st-key-room:has(.shown){grid-template-columns:minmax(0,1fr);gap:22px;--orb:150px;--say:1.45rem}
   .st-key-room:has(.shown) .st-key-talker{position:static}
   .mark span{display:none}
+  .st-key-top [data-testid=stDownloadButton] p{font-size:0}
+}
+@media(max-width:480px){
+  .mark{display:none}
+  .st-key-top{justify-content:flex-end}
 }

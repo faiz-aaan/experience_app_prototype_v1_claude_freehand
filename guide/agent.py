@@ -457,20 +457,29 @@ class Guide:
         if search.get("adventure") == "surprise" and not turn.open_to_anything:
             search["adventure"] = "mix"
         self._drop_times(turn, search)
-        names, web_notes = search.get("names"), {}
+        names, web_notes, phrase = search.get("names"), {}, search.get("google_search", "")
         with ThreadPoolExecutor(1) as side:
             looking = None
             if search.get("newly_opened") and not names and not turn.searched_web:  # Google can't say when a place opened
                 where = search.get("near") or self.places.city["city"]
                 looking = side.submit(self._do_search_web, turn, say_first, f"Which new {search.get('query') or 'restaurants and cafes'} "
-                                      f"opened in {where} in the last three months? Give each one's exact name, area and opening date.")
+                                      f"opened in {where} in the last three months? Give each one's exact name, area and opening date. "
+                                      "Before the notes, write one line with only the exact names, like this. Names: First Cafe; Second Cafe")
             result = self.places.find(self.person, here=self.here, seen=turn.seen if more or turn.wants_more else frozenset(), **search)
             if looking:
                 web_notes = looking.result()
         if search.get("newly_opened") and not names:
             result["web"] = web_notes or "Already searched this turn."
-            result["next"] = ("Call find_places once more with newly_opened and the names from the web notes, then suggest from those. "
-                              "The places above only have few ratings, so they may be new or just little known. Say which it is.")
+            if names := web.names_in(web_notes.get("notes", "")):  # look them up straight away, and put them first
+                known = self.places.find(self.person, here=self.here, **{**search, "names": names})
+                ids = {p["id"] for p in known["places"]}
+                result["places"] = (known["places"] + [p for p in result["places"] if p["id"] not in ids])[:8]
+                result["total_matches"] = len(result["places"])
+                result["not_found"] = known.get("not_found", [])
+                result.pop("hint", None)
+            result["next"] = ("Suggest first from the places the web says opened lately. The ones that may be new only have few "
+                              "ratings, so say it's a guess. Places not found have no known hours or distance.")
+        result["google_phrase"] = phrase
         self._found.update(p["id"] for p in result["places"])
         turn.stuck = not result["places"] and not turn.listed and not search.get("newly_opened") and not names
         if result["places"] and not turn.cancelled:
