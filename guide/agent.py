@@ -477,7 +477,8 @@ class Guide:
             found = [self.places.by_id[p["id"]] for p in result["places"]]
             self.places.add_photos(found)
             self._shown.update(norm(p["name"]) for p in found)
-            items = [{"place": p, "why": p["known_for"], "km": d.get("km"), "lane": d.get("lane", "").split(":")[0]} for p, d in zip(found, result["places"])]
+            items = [{"place": p, "why": p["known_for"], "km": d.get("km"), "lane": d.get("lane", "").split(":")[0],
+                      "new": d.get("newness", "")} for p, d in zip(found, result["places"])]
             if turn.listed:  # a second search in the same turn adds to the list
                 known = {i["place"]["id"] for i in self.screen["items"]}
                 fresh = [i for i in items if i["place"]["id"] not in known]

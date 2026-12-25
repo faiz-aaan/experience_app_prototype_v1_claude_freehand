@@ -55,9 +55,8 @@ def route_link(items: list[dict]) -> str:
     return "https://www.google.com/maps/dir/?" + urlencode(query, quote_via=quote)
 
 
-def new_badge(p: dict) -> str:
-    new = p.get("newness") or ""
-    return "Opening soon" if new.startswith("not open yet") else "New" if new else ""
+def new_badge(new: str) -> str:
+    return "Opening soon" if new.startswith("not open yet") else "New" if "opened lately" in new else "May be new" if new else ""
 
 
 def on_board(item: dict) -> dict:
@@ -76,7 +75,7 @@ def on_board(item: dict) -> dict:
                ("Has", has), ("Review", review),
                ("Photo", p.get("photo_by") and f"{p['photo_by']}, on Google Maps")]
     return {"id": p["id"], "name": p["name"], "area": p["area"], "why": item["why"], "km": item.get("km"), "pick": item.get("pick", False),
-            "lane": new_badge(p) or {"hidden gem": "Hidden gem", "twist": "A twist"}.get(item.get("lane"), ""),
+            "lane": new_badge(item.get("new") or "") or {"hidden gem": "Hidden gem", "twist": "A twist"}.get(item.get("lane"), ""),
             "kind": ", ".join(c.capitalize() for c in p["cuisines"][:2]), "price": price, "veg": veg,
             "rating": p.get("rating"), "ratings": p.get("ratings"),
             "open": {True: "Open now", False: "Closed now"}.get(p.get("open_now"), ""),
