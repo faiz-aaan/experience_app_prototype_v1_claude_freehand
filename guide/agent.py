@@ -19,7 +19,7 @@ from . import plan, prompt, web
 from .config import Settings
 from .memory import KINDS, Memory, norm
 from .mixer import ADVENTURE
-from .places import Places, km
+from .places import Places, km, words
 from .styles import LABELS
 from .trace import Trace
 
@@ -92,7 +92,7 @@ TOOLS = [
                   "type": "object", "additionalProperties": False, "required": ["what"], "properties": {
                       "what": {**_text, "description": "What this stop is for, one to three words, such as 'Breakfast' or 'Momos'."},
                       "query": {**_text, "description": "Only food words, as in find_places."},
-                      "google_search": {**_text, "description": "The wish for this stop as you would type it into Google Maps, without the area or city."},
+                      "google_search": {**_text, "description": "The wish for this stop as you would type it into Google Maps, without the area or city. Add no cuisine they didn't ask for."},
                       "near": {**_text, "description": "Only if this stop has its own area. A place id works too."},
                       "place_id": {**_text, "description": "A place they've settled on for this stop. It isn't searched again."},
                       "keep": {"type": "boolean", "description": "True to leave this stop as it is on the screen, while you change another."},
@@ -588,6 +588,10 @@ class Guide:
             self.places.add_photos(found)
             self._shown.update(norm(p["name"]) for p in found)
             items = [self._item(d) for d in result["places"]]
+            if (more or turn.wants_more) and (stop := self._stop_for(search["query"])) is not None:  # "other ice cream places" changes that stop, not the plan
+                self._replace_stops([{**s, "items": items, "chosen": None, "suggested": items[0]["place"]["id"]} if i == stop else s
+                                     for i, s in enumerate(self.screen["stops"])], turn, step)
+                return {**result, "plan": f"These are now the choices for stop {stop + 1} of the plan on their screen. The other stops stay as they were."}
             if turn.listed:  # a second search in the same turn adds to the list
                 known = {i["place"]["id"] for i in self.screen["items"]}
                 fresh = [i for i in items if i["place"]["id"] not in known]
@@ -711,7 +715,7 @@ class Guide:
             self.places.add_photos(list({p["id"]: p for p in places}.values()))
             self._shown.update(norm(p["name"]) for p in places)
             self.screen = {"kind": "plan", "title": speakable(title) or ", then ".join(s["what"] for s in stops), "id": f"{turn.number}.{step.row['id']}", "stops": [
-                {"what": speakable(s["what"]).capitalize(), "items": items, "chosen": c, "suggested": p and p["id"],
+                {"what": speakable(s["what"]).capitalize(), "query": s.get("query") or "", "items": items, "chosen": c, "suggested": p and p["id"],
                  "own_area": i in areas} for i, (s, items, c, p) in enumerate(zip(stops, options, chosen, way))]}
             turn.planned, turn.listed, turn.stuck = True, False, False
         step.set(names=[p["name"] for p in way if p], km=round(plan.length(way), 1), again=[stops[i]["what"] for i in far])
@@ -719,16 +723,20 @@ class Guide:
                      for n, (s, p) in enumerate(zip(stops, way), 1) if p]
         return {
             "stops": [{"stop": n, "what": s["what"], **{k: g[k] for k in ("problem", "area_not_recognised", "widened", "only_similar", "web", "not_found") if k in g},
-                       **({"they_chose": c} if c else {}), "places": self._for_plan(items, g)}
+                       **({"they_chose": c} if c else {}), "places": self._for_plan(items, g, options[n - 2] if n > 1 else [])}
                       for n, (s, items, c, g) in enumerate(zip(stops, options, chosen, got), 1)],
             "goes_well_together": suggested, "km_between_them_in_all": f"about {plan.length(way):.1f}, straight line",
-            "next": "Everything is on their screen, stop by stop. Say aloud the one place you'd pick for each stop, in order, and how close they are "
-                    "to each other. Start from goes_well_together, but trust your own judgement. If a stop has no places, say so."}
+            "next": "Everything is on their screen, stop by stop, and they choose there. So don't choose for them or show anything else now. Say aloud the "
+                    "one place you'd pick for each stop, in order. Take those in goes_well_together, unless another clearly suits them better. The "
+                    "distance given is only for those. For any other pair, use km_from_stop_before. If a stop has no places, say so."}
 
-    def _for_plan(self, items: list[dict], got: dict) -> list[dict]:
-        """A stop's first few places for the AI, in the order of the screen."""
+    def _for_plan(self, items: list[dict], got: dict, before: list[dict]) -> list[dict]:
+        """A stop's first few places for the AI, in the order of the screen, with how far each is from every choice at the stop before."""
         told = {d["id"]: d for d in got.get("places", [])}
-        return [told.get(p["id"]) or self.places.describe(p, None, {}, {}, None) for p in (i["place"] for i in items[:plan.LOOK_AT])]
+        before = [i["place"] for i in before[:plan.LOOK_AT]]
+        return [{**(told.get(p["id"]) or self.places.describe(p, None, {}, {}, None)),
+                 **({"km_from_stop_before": {b["name"]: round(km(b["at"], p["at"]), 1) for b in before}} if before else {})}
+                for p in (i["place"] for i in items[:plan.LOOK_AT])]
 
     @staticmethod
     def _by_name(stops: list[dict]) -> dict[tuple[str, int], dict]:
@@ -745,8 +753,19 @@ class Guide:
         stops = self.screen["stops"] if self.screen and self.screen["kind"] == "plan" else []
         return stops[number] if isinstance(number, int) and 0 <= number < len(stops) else None
 
-    def _replace_stops(self, stops: list[dict]) -> None:
-        self.screen = {**self.screen, "stops": stops}
+    def _stop_for(self, query: str) -> int | None:
+        """The stop of the plan on the screen that a search is about."""
+        def alike(a: str, b: str) -> bool:
+            return min(len(a), len(b)) > 2 and (a.startswith(b) or b.startswith(a))
+        stops = self.screen["stops"] if self._stop(0) else []
+        fits = [i for i, s in enumerate(stops) if any(alike(a, b) for a in words(query) for b in words(f"{s['what']} {s['query']}"))]
+        return min(fits, key=lambda i: stops[i]["chosen"] is not None, default=None)
+
+    def _replace_stops(self, stops: list[dict], turn: Turn | None = None, step=None) -> None:
+        """Change the plan on the screen. With a step it counts as a new plan, so the page forgets what was tapped before."""
+        self.screen = {**self.screen, "stops": stops, **({"id": f"{turn.number}.{step.row['id']}"} if step else {})}
+        if turn:
+            turn.planned = True
 
     def _pick(self, picks: dict[int, str | None]) -> list[int]:
         """Note what they chose at each stop. Returns the stops where that place isn't on offer."""
@@ -773,6 +792,8 @@ class Guide:
     def _do_update_plan(self, turn: Turn, step, picks: list[dict], go: bool = False) -> dict:
         if not self._stop(0):
             return {"error": "There is no plan on the screen. Use plan_stops first."}
+        if turn.planned:
+            return {"error": "They've only just been shown these, so let them choose. Tell them what you'd pick."}
         if wrong := self._pick({p["stop"] - 1: p["place_id"] for p in picks}):
             return {"error": f"Not on offer at stop {', '.join(str(i + 1) for i in wrong)}. Use place ids from that stop, or plan_stops with place_id."}
         self.screen["id"] = f"{turn.number}.{step.row['id']}"  # so the page takes these over from what was tapped before
@@ -841,6 +862,8 @@ class Guide:
 
     def _do_show(self, turn: Turn, step, kind: str, title: str = "", items=(), lines=()) -> dict:
         turn.stuck = False
+        if turn.planned:
+            return {"error": "The plan is on their screen, for them to choose from. Leave it there and tell them what you'd pick."}
         if kind == "clear":
             self.screen = None
             return {"ok": True}

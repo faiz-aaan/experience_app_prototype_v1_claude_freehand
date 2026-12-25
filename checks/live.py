@@ -31,6 +31,8 @@ OUT = ROOT / "check-results.md"
 
 def look_for_problems(case: dict, turns: list[dict], used: list, guide: Guide) -> list[str]:
     out = []
+    if any("plan" in e["result"] for e in turns[-1]["tools"]):
+        used = [*used, "plan_stops"]  # a search that changed one stop is as good
     if not (set(case["wants"]) & set(used) or (None in case["wants"] and not used)):
         out.append(f"expected {' or '.join(w or 'no tool' for w in case['wants'])}, used {', '.join(used) or 'no tool'}")
     for t in turns:
@@ -46,6 +48,9 @@ def look_for_problems(case: dict, turns: list[dict], used: list, guide: Guide) -
         for e in t["tools"]:
             if "error" in e["result"]:
                 out.append(f"{e['name']} failed")
+        did = [e["name"] for e in t["tools"] if "error" not in e["result"]]
+        if "plan_stops" in did and {"update_plan", "show"} & set(did):
+            out.append("chose for them instead of leaving the plan on the screen")
         if t["problem"]:
             out.append(t["problem"])
     if case["rule"] == "fresh":

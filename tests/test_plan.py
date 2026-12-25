@@ -152,3 +152,38 @@ def test_a_new_place_can_be_one_stop(claude, guide, ask, monkeypatch):
     claude.script = [[("plan_stops", {"say_first": "On it.", "stops": [{"what": "New cafe", "query": "cafe", "newly_opened": True}, {"what": "Dinner", "query": "chinese"}]})], ["There."]]
     ask("a cafe that just opened, then chinese")
     assert guide.screen["stops"][0]["items"][0]["place"]["name"] == "Kosmo Cafe" and guide.screen["stops"][1]["items"]
+
+
+def test_asking_for_others_changes_that_stop_and_keeps_the_plan(claude, guide, ask):
+    claude.script = [[PLAN], ["Here."]]
+    ask("biryani and dessert")
+    first, before = ids(guide, 0), set(ids(guide, 1))
+    guide.tap("picks", picks={"0": first[1], "1": ids(guide, 1)[0]})
+    # The AI may use an ordinary search here. It did in a real test, and the plan was gone.
+    claude.script = [[("find_places", {"say_first": "Sure.", "query": "desserts", "more": True})], ["Look."]]
+    ask("show me other dessert places")
+    assert guide.screen["kind"] == "plan" and ids(guide, 0) == first and chosen(guide) == [first[1], None]
+    assert ids(guide, 1) and not before & set(ids(guide, 1))
+    claude.script = [[("find_places", {"say_first": "Sure.", "query": "sushi"})], ["Look."]]
+    ask("actually, just sushi")
+    assert guide.screen["kind"] == "places"
+
+
+def test_it_leaves_the_choice_to_them(claude, guide, ask):
+    def grab(body):
+        s = json.loads(body["messages"][-1]["content"][0]["content"])["stops"]
+        return [("update_plan", {"picks": [{"stop": 1, "place_id": s[0]["places"][0]["id"]}], "go": True}),
+                ("show", {"kind": "route", "items": [{"place_id": s[0]["places"][0]["id"], "why": "x"}]})]
+    claude.script = [[PLAN], grab, ["Here."]]
+    ask("biryani and dessert")
+    assert guide.screen["kind"] == "plan" and chosen(guide) == [None, None]
+    assert all("error" in r for r in tool_results(claude.requests[2]))
+
+
+def test_distances_are_true_for_any_pair_it_may_name(claude, guide, ask):
+    claude.script = [[PLAN], ["Here."]]
+    ask("biryani and dessert")
+    one, two = tool_results(claude.requests[1])[0]["stops"]
+    at = {p["id"]: guide.places.by_id[p["id"]]["at"] for p in one["places"] + two["places"]}
+    for p in two["places"]:
+        assert p["km_from_stop_before"] == {b["name"]: round(plan.km(at[b["id"]], at[p["id"]]), 1) for b in one["places"]}
