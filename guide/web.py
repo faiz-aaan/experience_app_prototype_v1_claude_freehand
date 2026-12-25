@@ -13,7 +13,7 @@ ASK = """\
 Search the web, then answer this for someone choosing where to eat in {city}: {question}
 
 Today is {today}. Write at most 120 words of plain notes: names of places, their areas, dates, and what is said about them. \
-Say which site each point comes from and how old it is. Leave out anything the results don't support. If they don't answer \
+Say which site each point comes from and how old it is. For new openings, name up to six that opened in the last three months, newest first. Leave out anything the results don't support. If they don't answer \
 it, say so."""
 
 

@@ -27,6 +27,10 @@ def _tool(e: dict, places: Places) -> str:
             f"{p['name']} in {p['area']}" + (f" ({note})" if (note := ", ".join(filter(None, [p.get("for_them"), p.get("lane", "").split(":")[0]]))) else "") for p in result["places"])
         line = (f"Searched ({_args(args)}) around {result['searched_around']}. {result['total_matches']} matched. "
                 f"Offered to the AI: {found or 'nothing'}.")
+        if isinstance(found_online := result.get("web"), dict):
+            line += f" Searched the web too: {found_online.get('error') or found_online['notes']}"
+        if result.get("not_found"):
+            line += f" Not found: {', '.join(result['not_found'])}."
         if result.get("widened"):
             line += " Looked beyond the area, because it had too few."
         if result.get("left_out_because_shown_before"):

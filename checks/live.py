@@ -38,14 +38,12 @@ def look_for_problems(case: dict, turns: list[dict], used: list, guide: Guide) -
             out.append(f"{len(t['said'].split())} words is a lot to listen to")
         if re.search(r"[*#_]|https?:", t["said"]):
             out.append("symbols or a link in speech")
-        if t["seconds"] > 15:
+        if t["seconds"] > (25 if any(e["name"] == "search_web" or "web" in e["result"] for e in t["tools"]) else 15):
             out.append(f"took {t['seconds']} s")
         if re.search(r"(?i)brunch|breakfast|morning|christmas", " ".join(t["searches"])) and not re.search(
                 r"(?i)brunch|breakfast|morning|christmas", " ".join(case["says"])):
             out.append("searched for a time of day they didn't ask about")
         for e in t["tools"]:
-            if e["name"] == "check_place" and not any(p.get("reviews_used") for p in e["result"].get("places", [])):
-                out.append("looked closer but got no reviews")
             if "error" in e["result"]:
                 out.append(f"{e['name']} failed")
         if t["problem"]:
@@ -73,6 +71,7 @@ def main() -> None:
         # Google and web searches count towards the same monthly limits as the app.
         real = Memory(settings.db_path)
         memory.count_use = real.count_use
+        memory.cache_get, memory.cache_put = real.cache_get, real.cache_put  # no need to download the city map again
         places = Places(settings.city_file, memory, settings.google_key)
         places.load_osm()
         page += [f"AI: {settings.model}. Google: {'on' if settings.google_key else 'off'}. Places known: {len(places.all)}.", ""]

@@ -26,6 +26,8 @@ log = logging.getLogger(__name__)
 MAX_STEPS = 6
 MORE = re.compile(r"\b(more|others?|another|else|different|new(ly)?|hidden)\b", re.I)
 OPEN = re.compile(r"\b(surpris\w*|different|unusual|hidden|unexpected|adventur\w*|something (else|new))\b", re.I)
+_when = r"(?:breakfast|brunch|lunch|dinner|morning|afternoon|evening|night|tonight|christmas)"
+WHEN = re.compile(rf"(?:\b(?:good|open|perfect|great|ideal)?\s*\bfor\s+)?(?:\ba\s+)?(?:\b(?:relaxed|slow|quick|early|late)\s+)?\b{_when}\b(?:\s*(?:,|or|and)\s*{_when}\b)*", re.I)
 MAX_HISTORY_CHARS = 120_000  # past this, start afresh from memory to keep requests cheap
 
 _text = {"type": "string"}
@@ -67,7 +69,10 @@ TOOLS = [
               "vegetarian": {"type": "boolean", "description": "True if anyone eating needs vegetarian food."},
               "non_vegetarian": {"type": "boolean", "description": "True if they asked for non-veg. Leaves out pure veg places."},
               "max_price_each": {"type": "number", "description": "The most each person wants to pay, in rupees."},
-              "newly_opened": {"type": "boolean", "description": "True if they want places that opened lately or are about to."},
+              "newly_opened": {"type": "boolean", "description": "True if they want places that opened lately or are about to. "
+                               "This searches the web too, and gives you its notes."},
+              "names": {"type": "array", "items": _text, "description": "Up to six exact place names to look up in one go, such as "
+                        "those in web notes. Only these come back."},
               "include_visited": {"type": "boolean", "description": "True only if they want to go back somewhere."},
           }, ["say_first", "query"]),
     _tool("check_place",
@@ -181,6 +186,7 @@ class Turn:
         self.wants_more = False  # they asked for something other than what they've seen
         self.seen: frozenset[str] = frozenset()  # places shown before this turn
         self.searched_web = False
+        self.mentions_time = True  # they've spoken of a meal or a time of day in this conversation
         self.cost = 0.0
         self._buffer = ""
         self._began = time.monotonic()
@@ -225,6 +231,7 @@ class Guide:
         self._found: set[str] = set()  # ids that searches returned in this conversation
         self._thread: threading.Thread | None = None
         self._count = 0
+        self._said = ""  # what they've said lately
         if settings.provider == "openrouter":
             # OpenRouter speaks the Anthropic Messages API and takes its key as a bearer token.
             self.client = anthropic.Anthropic(
@@ -241,6 +248,8 @@ class Guide:
         self.turn = turn = Turn(self._count)
         turn.seen = frozenset(self._shown)
         turn.wants_more = bool(text and how.get("how") != "tapped" and MORE.search(text))
+        self._said = f"{self._said} {text or ''}"[-4000:]
+        turn.mentions_time = bool(re.search(_when, self._said, re.I)) or not self._said.isascii()  # other languages have their own words
         turn.open_to_anything = not turn.wants_more or bool(OPEN.search(text))
         self._thread = threading.Thread(target=self._answer, args=(turn, text), daemon=True)
         self._thread.start()
@@ -447,9 +456,23 @@ class Guide:
             turn.say(say_first)
         if search.get("adventure") == "surprise" and not turn.open_to_anything:
             search["adventure"] = "mix"
-        result = self.places.find(self.person, here=self.here, seen=turn.seen if more or turn.wants_more else frozenset(), **search)
+        self._drop_times(turn, search)
+        names, web_notes = search.get("names"), {}
+        with ThreadPoolExecutor(1) as side:
+            looking = None
+            if search.get("newly_opened") and not names and not turn.searched_web:  # Google can't say when a place opened
+                where = search.get("near") or self.places.city["city"]
+                looking = side.submit(self._do_search_web, turn, say_first, f"Which new {search.get('query') or 'restaurants and cafes'} "
+                                      f"opened in {where} in the last three months? Give each one's exact name, area and opening date.")
+            result = self.places.find(self.person, here=self.here, seen=turn.seen if more or turn.wants_more else frozenset(), **search)
+            if looking:
+                web_notes = looking.result()
+        if search.get("newly_opened") and not names:
+            result["web"] = web_notes or "Already searched this turn."
+            result["next"] = ("Call find_places once more with newly_opened and the names from the web notes, then suggest from those. "
+                              "The places above only have few ratings, so they may be new or just little known. Say which it is.")
         self._found.update(p["id"] for p in result["places"])
-        turn.stuck = not result["places"] and not turn.listed
+        turn.stuck = not result["places"] and not turn.listed and not search.get("newly_opened") and not names
         if result["places"] and not turn.cancelled:
             found = [self.places.by_id[p["id"]] for p in result["places"]]
             self.places.add_photos(found)
@@ -457,11 +480,20 @@ class Guide:
             items = [{"place": p, "why": p["known_for"], "km": d.get("km"), "lane": d.get("lane", "").split(":")[0]} for p, d in zip(found, result["places"])]
             if turn.listed:  # a second search in the same turn adds to the list
                 known = {i["place"]["id"] for i in self.screen["items"]}
-                items = self.screen["items"] + [i for i in items if i["place"]["id"] not in known]
+                fresh = [i for i in items if i["place"]["id"] not in known]
+                items = fresh + self.screen["items"] if names else self.screen["items"] + fresh  # what it looked up by name comes first
                 title = self.screen["title"]
             self.screen = {"kind": "places", "title": speakable(title) or "Places to try", "items": items[:12]}
             turn.listed = True
         return result
+
+    def _drop_times(self, turn: Turn, search: dict) -> None:
+        """The AI likes to add "breakfast" to a search because it's morning. Keep that only if they brought it up."""
+        if turn.mentions_time:
+            return
+        for k in ("query", "google_search", "twist_search"):
+            if search.get(k):
+                search[k] = " ".join(WHEN.sub(" ", search[k]).split()).strip(" ,")
 
     def _do_check_place(self, turn: Turn, say_first: str, place_ids: list[str], question: str) -> dict:
         if not turn.sentences:

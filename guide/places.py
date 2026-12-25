@@ -15,6 +15,7 @@ import random
 import re
 import threading
 import time
+import unicodedata
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
@@ -52,6 +53,8 @@ RELATED = {
     "momo": ("tibetan",), "steak": ("continental", "barbecue"), "hyderabadi": ("andhra",), "vietnamese": ("thai", "asian"),
 }
 FEW = 3
+NEW_BELOW = 100  # ratings. A place with fewer may be new
+OLD_ABOVE = 1500  # with this many, it isn't new, whatever the web says
 ENOUGH = 4  # with this many of what they asked for left, no need for a twist
 INDIAN = {"south indian", "kerala", "north indian", "punjabi", "mughlai", "chettinad", "andhra", "kongu", "tiffin", "dosa", "udupi",
           "biryani", "chaat", "hyderabadi", "bengali", "gujarati", "rajasthani", "maharashtrian", "north east indian"}
@@ -432,9 +435,9 @@ class Places:
     def find(self, person: str, query: str = "", google_search: str = "", near: str | None = None, here=None, max_km: float | None = None,
              vegetarian: bool = False, non_vegetarian: bool = False, max_price_each: float | None = None,
              include_visited: bool = False, limit: int = 8, twist_search: str = "", adventure: str = "mix",
-             newly_opened: bool = False,
+             newly_opened: bool = False, names: list[str] | None = None,
              seen: frozenset[str] = frozenset()) -> dict:
-        """`seen` holds the names of places to leave out because they've been on the screen already."""
+        """`names` looks up exactly those places. `seen` holds the names of places to leave out because they've been on the screen already."""
         if any(w in ("veg", "vegetarian") for w in norm(query).split()):
             vegetarian, non_vegetarian = vegetarian or is_veg_diet(query), non_vegetarian or not is_veg_diet(query)
         taste = self._taste(person, vegetarian, non_vegetarian)
@@ -444,16 +447,17 @@ class Places:
         at, label = self.locate(near, here)
         unknown_area = bool(near) and at is None and norm(near) not in EVERYWHERE | {norm(self.city["city"])}
         origin = at or self.city["center"]
-        reach = max_km or (6 if at else 40)
+        reach = 60 if names else max_km or (6 if at else 40)
 
         # Two searches at once: what they asked for, and that fused with something new. In tests, a twist helped when they
         # were open to ideas, and got in the way when they had asked for one kind of food, unless that was running out.
         specific = bool(words(query)) and adventure != "surprise"
         if adventure == "safe" or (specific and not seen):
             twist_search = ""
+        names = [n.strip() for n in names or [] if n.strip()][:6]
         search = google_search.strip() or f"{query} restaurants".strip()
         area = label if label in self.areas else ""
-        jobs = [q for q in (search, twist_search.strip())
+        jobs = [q for q in (names or (search, twist_search.strip()))
                 if q and self.google_key and self.memory.count_use("google search", GOOGLE_MONTHLY)]
 
         def ask_google(q):
@@ -463,14 +467,19 @@ class Places:
                 log.warning("Google Places search failed: %s", type(e).__name__)
                 return []
 
-        with ThreadPoolExecutor(2) as threads:
-            asked, twist = (list(threads.map(ask_google, jobs)) + [[], []])[:2]
+        with ThreadPoolExecutor(6) as threads:
+            replies = list(threads.map(ask_google, jobs))
+        if names:
+            replies = [self._named(names, sum(replies, []) + self.all, newly_opened)]
+        asked, twist = (replies + [[], []])[:2]
         rank = {p["key"]: i for i, p in enumerate(asked)}
         on_google = {p["key"] for p in asked + twist}
         twists = {p["key"] for p in twist} - set(rank)
         found = list({p["key"]: p for p in asked + twist}.values())
         ids = {id(p) for p in found}
-        pool = found + [p for p in self.all if id(p) not in ids]
+        pool = found + [p for p in self.all if id(p) not in ids and not names]
+        if newly_opened:  # an old favourite is no answer to "what's new?"
+            pool = [p for p in pool if self.newness(p)]
         wanted = self._wanted(query, pool)
         # Our own list can offer a twist too: a place with the new cuisine named in the phrase.
         kinds = {c for p in pool for c in p["cuisines"]}
@@ -496,12 +505,12 @@ class Places:
                 if distance <= reach:
                     hidden.append(p["name"])
                 continue
-            if norm(p["name"]) in seen:  # another branch of the same place isn't new either
+            if norm(p["name"]) in seen and not names:  # another branch of the same place isn't new either
                 shown_before += 1
                 continue
             score = match * 3 - (0 if direct else 4)
             score += 1.5 * (1 - rank[p["key"]] / 20) if p["key"] in rank else 0
-            score += 3 if newly_opened and p.get("newness") else 0
+            score += 3 if newly_opened and p.get("newness") else 0  # a better sign than having few ratings
             score += 1 if p["curated"] else 0
             score += mixer.quality(p)
             score += 0.5 if p["cuisines"] else -1
@@ -544,19 +553,45 @@ class Places:
             "places": [{**self.describe(s["place"], s["distance"] if at else None, been, suggested,
                                         ("close to their taste" if s["familiar"] else "new for them") if knows_taste else None,
                                         price_cap=max_price_each),
+                        **({"newness": self.newness(s["place"])} if newly_opened else {}),
                         **({"lane": LANES[s["lane"]]} if s["lane"] in LANES else {}),
                         **({"reviewers_say": say} if (say := self._on_topic(s["place"])) and s["place"]["key"] in on_google else {}),
                         **({"google_summary": shorten(s["place"]["summary"], 220)} if s["place"].get("summary") else {})}
                        for s in chosen],
             **({"left_out_because_shown_before": shown_before} if shown_before else {}),
-            **({"none_confirmed_new": "Nothing here is known to be new. Use search_web once to learn what has opened, then look those "
-                "names up here. If that gives nothing, say so."} if newly_opened and not any(s["place"].get("newness") for s in chosen) else {}),
+            **({"not_found": missing} if (missing := [n for n in names if not any(self._called(n, s["place"]) for s in chosen)]) else {}),
             "total_matches": len(scored),
             **({"only_similar": f"{len(scored) - direct} of these aren't really that, just the nearest thing."} if direct < len(scored) else {}),
             "left_out_because_visited": hidden[:10],
             **({"hint": f"{'Little' if direct else 'Nothing'} fits. Be honest about that in a few words, then use "
-                        "offer_styles so they can pick a direction."} if few else {}),
+                        "offer_styles so they can pick a direction."} if few and not newly_opened and not names else {}),
+            **({"hint": "Nothing here is known to be new. Go by the web notes, or say you couldn't find out."} if newly_opened and not chosen else {}),
         }
+
+    @staticmethod
+    def newness(p: dict) -> str:
+        if p.get("newness"):
+            return p["newness"]
+        if p.get("reviews"):  # they would have shown it
+            return ""
+        return f"may be new: only {p['ratings']} ratings" if 0 < (p.get("ratings") or 0) <= NEW_BELOW else ""
+
+    @staticmethod
+    def _called(name: str, p: dict) -> bool:
+        one, two = (norm(unicodedata.normalize("NFKD", n).encode("ascii", "ignore").decode()) for n in (name, p["name"]))
+        return bool(one and two) and (f" {two} " in f" {one} " or f" {one} " in f" {two} ")
+
+    def _named(self, names: list[str], pool: list[dict], new: bool) -> list[dict]:
+        """The best match for each name. `new` means the web said these opened lately."""
+        out = []
+        for name in names:
+            p = next((p for p in pool if self._called(name, p)), None)
+            if p is None or p in out:
+                continue
+            if new and not p.get("newness") and (p.get("ratings") or 0) <= OLD_ABOVE:
+                p["newness"] = "opened lately, says the web"
+            out.append(p)
+        return out
 
     def styles(self, person: str, near: str | None = None, here=None, max_km: float | None = None,
                vegetarian: bool = False, non_vegetarian: bool = False, limit: int = 9) -> list[dict]:
@@ -633,9 +668,11 @@ class Places:
         elif price_cap:
             d["price"] = "not known"
         d["hours"] = p["hours"] or "not known"
-        for k in ("open_now", "rating", "ratings", "newness"):
+        for k in ("open_now", "rating", "ratings"):
             if p.get(k) not in (None, ""):
                 d[k] = p[k]
+        if p.get("newness"):
+            d["newness"] = p["newness"]
         if taste:
             d["for_them"] = taste
         if p["key"] in been:

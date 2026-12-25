@@ -413,11 +413,20 @@ def test_sparks_are_near_their_taste_but_new(memory, places):
     assert len(places.sparks("someone new")) == 3
 
 
-def test_it_says_when_nothing_is_known_to_be_new(places, google):
-    google.answers = lambda body: {"places": [google_place("Old Hand", userRatingCount=2000)]}
-    assert "none_confirmed_new" in places.find("asha", "cafe", newly_opened=True)
-    assert "none_confirmed_new" not in places.find("asha", "cafe")
-    assert places.google_got["places"] == 2 and not places.google_got["reviews"]
+def test_new_places_never_include_old_ones(places, google):
+    google.answers = lambda body: {"places": [google_place("Old Hand", userRatingCount=2000), google_place("Few Know", userRatingCount=40)]}
+    found = places.find("asha", "cafe", newly_opened=True)["places"]
+    assert [p["name"] for p in found] == ["Few Know"] and "may be new" in found[0]["newness"]
+    assert "newness" not in str(places.find("asha", "cafe")["places"])
+
+
+def test_looking_up_names_from_the_web(places, google):
+    spots = {"Royal Garage Café": (12.86, 80.24), "Kosmo": (13.03, 80.25)}
+    google.answers = lambda body: {"places": [google_place(n, at, userRatingCount=5000 if n == "Kosmo" else 700)
+                                              for n, at in spots.items() if n.split()[0] in body["textQuery"]] + [google_place("Other", userRatingCount=9)]}
+    got = places.find("asha", "cafe", near="Adyar", newly_opened=True, names=["Royal Garage Cafe", "Kosmo", "Nowhere"])
+    assert [p["name"] for p in got["places"]] == ["Royal Garage Café"] and "web" in got["places"][0]["newness"]
+    assert got["not_found"] == ["Kosmo", "Nowhere"]
 
 
 def test_distance_from_an_area_is_not_distance_from_the_person(places):

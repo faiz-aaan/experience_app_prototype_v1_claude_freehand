@@ -303,3 +303,27 @@ def test_only_more_of_the_same_is_not_a_surprise(claude, guide, ask, monkeypatch
     for say in ("any others?", "something different", "surprise me"):
         ask(say)
     assert used == ["mix", "surprise", "surprise"]
+
+
+def test_asking_for_new_places_searches_the_web_too(claude, guide, ask, monkeypatch):
+    sent = web_reply(monkeypatch)
+    new = [("find_places", {"say_first": "Hm.", "query": "cafe", "newly_opened": True})]
+    named = [("find_places", {"say_first": "Hm.", "query": "cafe", "newly_opened": True, "names": ["Double Roti"]})]
+    claude.script = [new, named, ["Try it."]]
+    ask("any newly opened cafes?")
+    first = tool_results(claude.requests[1])[0]
+    assert "Cafe X" in first["web"]["notes"] and not first["places"] and len(sent) == 1
+    assert [i["place"]["name"] for i in guide.screen["items"]] == ["Double Roti"]
+
+
+def test_the_clock_does_not_change_the_search(claude, guide, ask, monkeypatch):
+    used, find = [], guide.places.find
+    monkeypatch.setattr(guide.places, "find", lambda *a, **k: used.append(k["google_search"]) or find(*a, **k))
+
+    def search(words):
+        return [("find_places", {"say_first": "Hm.", "query": "cafe", "google_search": words})]
+    claude.script = [search("newly opened cafes good for breakfast or brunch"), ["A."], search("healthy light breakfast cafe"), ["B."],
+                     search("quiet breakfast cafes"), ["C."]]
+    for say in ("cafes", "something healthy", "for breakfast tomorrow"):
+        ask(say)
+    assert used == ["newly opened cafes", "healthy light cafe", "quiet breakfast cafes"]
