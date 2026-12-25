@@ -259,13 +259,15 @@ class Places:
                                         "radius": min(max_km, 50) * 1000.0}},
             **({"includeFutureOpeningBusinesses": True} if newly_opened else {}),
         }
+        tiers = self.google_fields  # searches run side by side, so each keeps its own place in the list
         while True:
-            fields = self.google_fields[0]
+            fields = tiers[0]
             r = requests.post(GOOGLE, json=body, timeout=8, headers={
                 "X-Goog-Api-Key": self.google_key, "X-Goog-FieldMask": ",".join(f if f == ON_TOPIC else "places." + f for f in fields)})
-            if r.status_code not in (400, 403) or fields is self.google_fields[-1]:
+            if r.status_code not in (400, 403) or len(tiers) == 1:
                 break
-            self.google_fields = self.google_fields[1:]  # ask for less from now on
+            tiers = tiers[1:]
+            self.google_fields = min(self.google_fields, tiers, key=len)  # ask for less from now on
         self.google_problem = "" if r.ok else f"Google answered {r.status_code}: {r.text[:300]}"
         r.raise_for_status()
         out = []

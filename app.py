@@ -12,7 +12,8 @@ import streamlit as st
 
 from guide import config
 from guide.memory import Memory
-from guide.places import Places, shorten
+from guide.meter import meter
+from guide.places import GOOGLE_MONTHLY, Places, shorten
 from guide.report import report
 from guide.screen import board
 from guide.speech import Speech
@@ -133,7 +134,6 @@ def about_you(person: str | None) -> None:
         if speech.ready:
             st.caption("Voice mode has a better voice and hears you better, in any browser, for a few cents per 100 replies. Off, the app "
                        "uses your browser's own voice, which is free.")
-        st.caption(f"AI spending so far: ${memory.spent():.3f} of your ${settings.spend_limit:.2f} limit.")
         if st.session_state.get("voice_mode") and speech.problem:
             st.caption(f"Voice mode had a problem, so another voice may have stepped in. {speech.problem}")
         if places.google_problem:
@@ -190,6 +190,14 @@ def understand(event: dict, language: str) -> str | None:
     return text
 
 
+def cost_card(turn) -> None:
+    parts = memory.spent_on()
+    google = {"used": memory.uses("google search"), "free": GOOGLE_MONTHLY} if settings.google_key else None
+    with st.container(key="cost"):
+        meter(key="meter", data={"spent": sum(parts.values()), "limit": settings.spend_limit, "parts": parts,
+                                 "turn": turn.number if turn else 0, "google": google})
+
+
 def waiting_for_sound(turn) -> bool:
     number, made = st.session_state.get("clips") or (0, [])
     return bool(st.session_state.get("voice_mode") and number == turn.number and not all(f.done() for f in made))
@@ -233,6 +241,7 @@ def talk() -> None:
         st.rerun()
     with stage:
         tap = draw_screen(guide.screen if guide else None)
+    cost_card(turn)
     if tap and tap["id"] != st.session_state.get("last_tap"):
         st.session_state.last_tap = tap["id"]
         if answer := guide.tap(tap["action"], place_id=tap.get("place_id"), styles=tap.get("styles", [])):

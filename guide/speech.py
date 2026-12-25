@@ -106,7 +106,7 @@ class Speech:
                 continue
             self._failed[model] = 0
             cost = (reply.get("usage") or {}).get("cost")
-            self.memory.add_spend(cost if isinstance(cost, (int, float)) else seconds * EAR_PRICE)
+            self.memory.add_spend(cost if isinstance(cost, (int, float)) else seconds * EAR_PRICE, "Voice")
             return "" if len(text.split()) > 5 and text in self.hint else text  # given silence, it can repeat the hint
         return None
 
@@ -135,7 +135,7 @@ class Speech:
                 self._gave_up(speaker.model, e)
                 continue
             self._failed[speaker.model] = 0
-            self.memory.add_spend(speaker.cost(text))
+            self.memory.add_spend(speaker.cost(text), "Voice")
             if "pcm" in kind or "l16" in kind:
                 rate = re.search(r"rate=(\d+)", kind)
                 return as_wav(sound, int(rate[1]) if rate else 24000), "audio/wav"

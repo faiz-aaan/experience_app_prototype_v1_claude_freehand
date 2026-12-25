@@ -110,7 +110,7 @@ def main() -> None:
             print(f"{n + 1:>2}. {case['name']}: {'; '.join(problems) or 'fine'}")
             OUT.write_text("\n".join(page), encoding="utf-8")  # as it goes, in case it's stopped
         spent = memory.spent()
-        real.add_spend(spent)  # so the app's own limit stays true
+        real.add_spend(spent, "Tests")  # so the app's own limit stays true
     last = f"{asked - bad} of {asked} fine. Spent ${spent:.4f}." + (f" Google problem: {places.google_problem}" if places.google_problem else "")
     if places.google_got["places"]:
         last += "\n\n" + google_got(places)[2:] + "."

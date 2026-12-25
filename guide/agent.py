@@ -536,7 +536,7 @@ class Guide:
             return {"error": f"The web search didn't work ({type(e).__name__} {status}). Say you couldn't look it up."}
         cost = cost if isinstance(cost, (int, float)) else 0.012  # an estimate on the high side
         turn.cost += cost
-        self.memory.add_spend(cost)
+        self.memory.add_spend(cost, "Web search")
         if not notes:
             return {"error": "The web search came back empty. Say you couldn't find out. Don't say that there is nothing."}
         return {"notes": notes, "sites": sites, "next": "To suggest a place from these notes, first find it with find_places, "

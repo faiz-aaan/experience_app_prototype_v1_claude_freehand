@@ -1,3 +1,4 @@
+import time
 import json
 import random
 
@@ -432,3 +433,16 @@ def test_looking_up_names_from_the_web(places, google):
 def test_distance_from_an_area_is_not_distance_from_the_person(places):
     assert "from Mylapore. You don't know" in places.find("asha", "tiffin", near="Mylapore")["distance_is"]
     assert places.find("asha", "tiffin", near="me", here=[13.03, 80.27])["distance_is"] == "straight line from where they are"
+
+
+def test_searches_side_by_side_can_all_be_refused(places, monkeypatch):
+    class No:
+        ok, status_code, text = False, 403, "no"
+
+        def raise_for_status(self):
+            raise requests.HTTPError("403")
+
+    monkeypatch.setattr(requests, "post", lambda *a, **k: time.sleep(0.005) or No())
+    places.google_key = "k"
+    places.find("asha", "cafe", names=["Double Roti", "Kosmo", "A1", "B2", "C3", "D4"])  # must not raise
+    assert len(places.google_fields) == 1 and "403" in places.google_problem

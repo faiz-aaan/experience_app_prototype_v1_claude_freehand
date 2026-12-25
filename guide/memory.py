@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY, person TEXT, place_key
 CREATE TABLE IF NOT EXISTS suggested(person TEXT, place_key TEXT, name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS talk(id INTEGER PRIMARY KEY, person TEXT, who TEXT, text TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, person TEXT, kind TEXT, body TEXT, at TEXT);
-CREATE TABLE IF NOT EXISTS spend(at TEXT, usd REAL);
+CREATE TABLE IF NOT EXISTS spend(at TEXT, usd REAL, what TEXT);
 CREATE TABLE IF NOT EXISTS cache(key TEXT PRIMARY KEY, body TEXT, at TEXT);
 """
 
@@ -44,6 +44,8 @@ class Memory:
         with closing(self._open()) as db, db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            if "what" not in [c["name"] for c in db.execute("PRAGMA table_info(spend)")]:  # made by an older version
+                db.execute("ALTER TABLE spend ADD COLUMN what TEXT")
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=10)
@@ -139,8 +141,18 @@ class Memory:
                               person, person))
 
     # Spending is shared by everyone who uses this copy of the app.
-    def add_spend(self, usd: float) -> None:
-        self._run("INSERT INTO spend VALUES(?,?)", now().isoformat(), usd)
+    def add_spend(self, usd: float, what: str = "Thinking") -> None:
+        self._run("INSERT INTO spend(at,usd,what) VALUES(?,?,?)", now().isoformat(), usd, what)
+
+    def spent_on(self) -> dict[str, float]:
+        """Spending by what it was for, the largest first. Older entries didn't say."""
+        rows = self._all("SELECT coalesce(what,'Earlier') what, sum(usd) usd FROM spend GROUP BY 1 HAVING usd>0 ORDER BY usd DESC")
+        return {r["what"]: r["usd"] for r in rows}
+
+    def uses(self, name: str) -> int:
+        """How often something was counted this month."""
+        rows = self._all("SELECT body FROM cache WHERE key=?", f"uses:{name}:{now():%Y-%m}")
+        return int(rows[0]["body"]) if rows else 0
 
     def spent(self) -> float:
         return self._all("SELECT coalesce(sum(usd),0) s FROM spend")[0]["s"]

@@ -38,7 +38,7 @@ Put your key after `OPENROUTER_API_KEY=` when Notepad opens the file, and save i
 
 ## What it costs
 
-It uses Claude Haiku 5.5, which OpenRouter lists at $0.10 per million input tokens and $0.50 per million output tokens. The app adds up what it spends, shows it under **You**, and stops calling the AI at `SPEND_LIMIT_USD` (default $1.50). A reply already in progress can go slightly past that. For a hard stop, also set a credit limit on the key in OpenRouter.
+It uses Claude Haiku 5.5, which OpenRouter lists at $0.10 per million input tokens and $0.50 per million output tokens. The app adds up what it spends, shows it live on the small card in the corner (tap it to fold it), and stops calling the AI at `SPEND_LIMIT_USD` (default $1.50). A reply already in progress can go slightly past that. For a hard stop, also set a credit limit on the key in OpenRouter.
 
 Maps are free, and so is the browser's own voice. Your browser's maker may process your speech online.
 
@@ -66,6 +66,7 @@ When Google can't answer, or you ask what's new, the guide can search the web th
 | `app.py` | The page: the orb, what the guide shows, and the **You** menu |
 | `style.css` | How the page looks |
 | `guide/voice/` | The moving shape, and listening and speaking in the browser |
+| `guide/meter/` | The cost card |
 | `guide/screen/` | The list, style cards, routes and notes |
 | `guide/styles.py` | The kinds of food on the style cards |
 | `guide/agent.py` | The conversation with Claude and the tools it can use |

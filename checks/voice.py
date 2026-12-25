@@ -53,7 +53,7 @@ def main() -> None:
             tool, began = speech.Speech(settings, memory, areas), time.monotonic()
             text = tool.hear(*sample, "en", 6)
             print(f"{'ok     ' if text else 'FAILED '} {ear}: {time.monotonic() - began:.1f} s, heard: {text or tool.problem}")
-        real.add_spend(memory.spent())
+        real.add_spend(memory.spent(), "Tests")
         print(f"\nSpent ${memory.spent():.5f}. Play the files in {OUT} to compare the voices.")
 
 
