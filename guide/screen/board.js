@@ -89,7 +89,7 @@ const plans = new Map(); // what they picked in each plan. Kept outside the boar
 
 // Several stops. What they pick lives here, so choosing is instant. Python is told each time, so the guide knows too.
 function planView(data, act, tell) {
-  if (!plans.has(data.id)) plans.set(data.id, { picks: data.stops.map((s) => s.chosen), all: new Set(), open: undefined });
+  if (!plans.has(data.id)) plans.set(data.id, { picks: data.stops.map((s) => s.chosen), all: new Set(), open: data.open ?? undefined });
   const state = plans.get(data.id);
   const box = el("div", { className: "plan" });
   const place = (i, id) => data.stops[i].items.find((p) => p.id === id);
@@ -119,7 +119,7 @@ function planView(data, act, tell) {
       const from = before || picked.find((p, n) => p && n !== i);
       const isOpen = open === i;
       const under = mine ? line(el("b", { textContent: mine.name }), before && away(before, mine))
-        : line(s.items.length ? `${s.items.length} to choose from` : "Nothing found. Ask me to try something else.");
+        : line(s.items.length ? `${s.items.length} to choose from${isOpen ? "" : `, such as ${s.items.slice(0, 2).map((p) => p.name).join(" and ")}`}` : "Nothing found. Ask me to try something else.");
       const head = el("button", { type: "button", className: "stop", disabled: !s.items.length, onclick: () => { state.open = isOpen ? -1 : i; draw(true); } },
         el("span", { className: "n", textContent: mine ? "✓" : i + 1 }),
         el("span", { className: "what" }, el("span", { className: "name", textContent: s.what }), under),
@@ -131,11 +131,11 @@ function planView(data, act, tell) {
         const sorted = s.items.filter((p) => !state.picks.some((id, n) => id === p.id && n !== i)).map((p) => ({ ...p, pick: p.id === s.suggested }));
         // A stop with an area of its own stays there, so its distance from the others doesn't matter.
         const nearby = from && !s.own_area;
-        if (nearby) sorted.sort((a, b) => apart(from, a) - apart(from, b));
-        else sorted.sort((a, b) => b.pick - a.pick);
+        // What came last is on top, and the earlier choices follow.
+        sorted.sort((a, b) => a.older - b.older || (nearby ? apart(from, a) - apart(from, b) : b.pick - a.pick));
         const all = state.all.has(i);
         li.append(el("div", { className: "options" },
-          nearby ? el("p", { className: "order", textContent: `Closest to ${from.name} first` }) : null,
+          nearby ? el("p", { className: "order", textContent: `${sorted.some((p) => p.older) ? "New ones first, closest" : "Closest"} to ${from.name}${sorted.some((p) => p.older) ? "" : " first"}` }) : null,
           placeList(all ? sorted : sorted.slice(0, SHORT), act, { from: nearby ? from : null, pick: (id) => set(state.picks.with(i, id), undefined) }),
           el("div", { className: "acts" },
             !all && sorted.length > SHORT ? el("button", { type: "button", className: "plain", textContent: `Show ${sorted.length - SHORT} more`, onclick: () => { state.all.add(i); draw(); } }) : null,

@@ -83,10 +83,11 @@ def test_one_stop_changes_and_the_other_stays(claude, guide, ask):
     ask("biryani and dessert")
     first, before = ids(guide, 0), set(ids(guide, 1))
     guide.tap("picks", picks={"0": first[1]})
-    claude.script = [[("plan_stops", {"say_first": "Sure.", "stops": [{"what": "Biryani", "keep": True}, {"what": "Dessert"}]})], ["Look."]]
+    claude.script = [[("plan_stops", {"say_first": "Sure.", "stops": [{"what": "Biryani", "keep": True}, {"what": "Dessert"}], "more": True})], ["Look."]]
     ask("show me other dessert places")
     assert ids(guide, 0) == first and chosen(guide) == [first[1], None]
-    assert ids(guide, 1) and not before & set(ids(guide, 1))
+    new = [i["place"]["id"] for i in guide.screen["stops"][1]["items"] if not i.get("older")]
+    assert new and not before & set(new) and ids(guide, 1) == new + [i for i in ids(guide, 1) if i in before] and before <= set(ids(guide, 1))
 
 
 def test_turning_a_place_down_takes_it_out_of_its_stop(claude, guide, ask):
@@ -163,7 +164,8 @@ def test_asking_for_others_changes_that_stop_and_keeps_the_plan(claude, guide, a
     claude.script = [[("find_places", {"say_first": "Sure.", "query": "desserts", "more": True})], ["Look."]]
     ask("show me other dessert places")
     assert guide.screen["kind"] == "plan" and ids(guide, 0) == first and chosen(guide) == [first[1], None]
-    assert ids(guide, 1) and not before & set(ids(guide, 1))
+    new = [i["place"]["id"] for i in guide.screen["stops"][1]["items"] if not i.get("older")]
+    assert new and not before & set(new) and ids(guide, 1) == new + [i for i in ids(guide, 1) if i in before] and before <= set(ids(guide, 1))
     claude.script = [[("find_places", {"say_first": "Sure.", "query": "sushi"})], ["Look."]]
     ask("actually, just sushi")
     assert guide.screen["kind"] == "places"
@@ -198,3 +200,30 @@ def test_a_cuisine_nobody_asked_for_stays_out(claude, guide, ask, monkeypatch, s
     claude.script = [[("plan_stops", {"say_first": "On it.", "near": "T Nagar", "stops": [{"what": "Snacks", "google_search": "Chinese snacks cafe"}, {"what": "Dinner"}]})], ["There."]]
     ask(said)
     assert ("Chinese snacks cafe" if kept else "snacks cafe") in asked
+
+
+def test_a_saved_plan_is_never_called_a_problem(claude, guide, ask):
+    claude.script = [[PLAN], ["Here."], [("update_plan", {"picks": [], "go": True})], ["Enjoy!"]]
+    ask("biryani and dessert")
+    guide.tap("plan", picks={"0": ids(guide, 0)[0], "1": ids(guide, 1)[6]})  # the seventh place, which the AI wasn't told about
+    guide._thread.join(10)
+    assert "no tool is needed" in json.dumps(claude.requests[2]["body"]["messages"][-1])
+    assert tool_results(claude.requests[3])[0]["ok"] and guide.screen["kind"] == "route"
+
+
+def test_a_stop_can_be_opened_without_searching_again(claude, guide, ask):
+    claude.script = [[PLAN], ["Here."]]
+    ask("biryani and dessert")
+    before, was = ids(guide, 1), guide.screen["id"]
+    claude.script = [[("update_plan", {"picks": [], "open": 2})], ["There."]]
+    ask("where are the other options for dessert?")
+    assert guide.screen["open"] == 1 and guide.screen["id"] != was and ids(guide, 1) == before
+
+
+def test_planning_again_loses_nothing(claude, guide, ask):
+    claude.script = [[PLAN], ["Here."]]
+    ask("biryani and dessert")
+    before = set(ids(guide, 0)) | set(ids(guide, 1))
+    claude.script = [[(PLAN[0], {**PLAN[1], "more": True})], ["More."]]
+    ask("more of both")
+    assert before <= set(ids(guide, 0)) | set(ids(guide, 1))

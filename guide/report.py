@@ -50,6 +50,10 @@ def _tool(e: dict, places: Places) -> str:
     if name == "update_plan" and "marked_as_your_picks" in result:
         return "Marked its own picks in the plan. Nothing was chosen or saved."
     if name == "update_plan":
+        if "now_open" in result:
+            return f"Opened the stop {result['now_open']} on the screen"
+        if "already_saved_as_planned" in result:
+            return "The plan was saved already"
         return f"Updated the plan: {result.get('saved_as_planned') or ', '.join(result['chosen'])}{' (saved as planned)' if 'saved_as_planned' in result else ''}"
     if name == "offer_styles":
         return f"Offered style cards ({args['title']}): {', '.join(result['on_screen'])}"

@@ -560,7 +560,6 @@ class Places:
                 "Suggested lately": -2.5 if p["key"] in suggested else 0,
                 "A food you're not keen on": -3 if self._avoids(p, taste["avoid"], wanted) else 0,
                 "Sweets or drinks, not a meal": -1.5 if not wanted and p["cuisines"] and set(p["cuisines"]) <= TREATS else 0,
-                "Vegetarian food not confirmed": -0.8 if veg and p["veg"] == "unknown" else 0,
                 "Price unknown": -2.5 if max_price_each and not (p["price_each"] or p["price_level"] or p.get("price_range")) else 0,
                 "Only partly in budget": -1.5 if over else 0,
                 "You've been and want to go back": 3 if include_visited and p["key"] in been else 0,
@@ -579,6 +578,10 @@ class Places:
         if not widened:
             out["Too far away"] = len(scored) - len(inside)
             scored = inside
+        if veg:
+            sure = {id(p) for p in self._sure([s["place"] for s in scored])}
+            out["Vegetarian food not confirmed"] = len(scored) - len(sure)
+            scored = [s for s in scored if id(s["place"]) in sure]
 
         best: dict[str, dict] = {}  # one branch of each place is enough
         for s in sorted(scored, key=lambda s: -s["score"]):
@@ -623,12 +626,19 @@ class Places:
             **({"hint": "Nothing here is known to be new. Go by the web notes, or say you couldn't find out."} if newly_opened and not chosen else {}),
         }
 
+    @staticmethod
+    def _sure(pool: list[dict]) -> list[dict]:
+        """For a vegetarian. A diet is a rule and not a matter of points, so this leaves out places where vegetarian food isn't
+        confirmed. They're only for when there is too little else, and then the AI is told that it's not known."""
+        sure = [p for p in pool if p["veg"] != "unknown"]
+        return sure if len({norm(p["name"]) for p in sure}) >= ENOUGH else pool
+
     def _memory_used(self, person: str, taste: dict, suggested: dict) -> list[tuple[str, str]]:
         """What the memory changes in a search: what it holds, and what that does."""
         facts = self.memory.facts(person)
         said = {k: ", ".join(f["value"] for f in facts if f["kind"] == k) for k in ("diet", "like", "dislike")}
         return [(what, does) for what, does in (
-            (f"Diet: {said['diet']}", "Drops places without vegetarian food" if taste["veg"] else "Doesn't limit this search") if said["diet"] else ("", ""),
+            (f"Diet: {said['diet']}", "Drops places without vegetarian food, or where it isn't confirmed" if taste["veg"] else "Doesn't limit this search") if said["diet"] else ("", ""),
             (f"Likes: {said['like']}" if said["like"] else "", "Balances places close to your taste with new ones"),
             (f"Dislikes: {said['dislike']}" if said["dislike"] else "", "Drops or ranks down places with that food"),
             (f"Places you've been to: {len(taste['been'])}" if taste["been"] else "", "Leaves them out, unless you want to go back"),
@@ -669,7 +679,8 @@ class Places:
                 and (not (at and max_km) or km(at, p["at"]) <= max_km)]
         out = []
         for s in STYLES:
-            count = len({norm(p["name"]) for p in pool if any(c in s.cuisines for c in p["cuisines"])})
+            fits = [p for p in pool if any(c in s.cuisines for c in p["cuisines"])]
+            count = len({norm(p["name"]) for p in (self._sure(fits) if taste["veg"] else fits)})
             if count >= FEW:
                 known = any(c in taste["tried"] or set(words(c)) & taste["likes"] for c in s.cuisines)
                 out.append({"label": s.label, "art": s.art, "count": count, "known": known})

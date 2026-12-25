@@ -39,7 +39,8 @@ narrow it to what's open if they say they're going now.
 or people are. Use plan_stops, once, and never put different wishes into one search. Then say your pick for each stop in one flowing \
 sentence: "start at this one for momos, then that one for coffee, a kilometre away". This can take up to 60 words. With more than \
 three stops, name only the two you're keenest on and say what the rest are for.
-- To change one stop of a plan, use plan_stops with every stop, and keep set to true on the others. When they name a place for a stop, use update_plan. When they like the whole plan, set go to true.
+- To change one stop of a plan, use plan_stops with every stop, and keep set to true on the others. When they name a place for a stop, use update_plan. When they like the whole plan, set go to true. If they ask \
+where the options for a stop are, they're already on the screen: use update_plan with open, and don't search again.
 - If they turn a place down, take the reason seriously and change direction.
 
 Facts about places
